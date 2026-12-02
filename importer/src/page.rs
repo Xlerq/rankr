@@ -360,6 +360,9 @@ fn render_seasonality(
         let data = crate::seasonality::calculate(&card.closes, as_of)?;
         body.push_str(&format!("<div class=\"season-summary\"><h2>{} {} · średni zwrot</h2><strong>{}</strong><span>{} lat</span></div>", crate::seasonality::month_name(as_of.month()), as_of.year(), decimal(data.mean, true), data.years));
         body.push_str(&crate::charts::render_seasonality(&data, as_of.year()));
+        body.push_str("<script>");
+        body.push_str(include_str!("seasonality_chart.js"));
+        body.push_str("</script>");
     }
     Ok(document(&format!("{} — sezonowość", card.row.code), &body))
 }

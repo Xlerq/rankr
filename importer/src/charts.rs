@@ -305,7 +305,9 @@ pub(crate) fn render_seasonality(data: &Seasonality, year: i32) -> String {
     let bottom = low - padding;
     let x = |session: usize| LEFT + session as f64 / (sessions - 1) as f64 * (RIGHT - LEFT);
     let y = |value: Decimal| 48.0 + (top - number(value) * 100.0) / (top - bottom) * 712.0;
-    let mut html = String::from("<section class=\"chart-panel\"><div class=\"series-labels\">");
+    let mut html = String::from(
+        "<section class=\"chart-panel\" data-seasonality><div class=\"series-labels\">",
+    );
     for (kind, label, _) in &series {
         let _ = write!(
             html,
@@ -317,17 +319,19 @@ pub(crate) fn render_seasonality(data: &Seasonality, year: i32) -> String {
         "seasonality-chart",
         "Sezonowość bieżącego miesiąca",
         840.0,
-        "",
+        "tabindex=\"0\"",
     ));
     for tick in 0..=4 {
         let fraction = f64::from(tick) / 4.0;
         let value = top - fraction * (top - bottom);
         horizontal_tick(&mut html, 48.0 + fraction * 712.0, &format!("{value:.2}%"));
     }
+    html.push_str("<line class=\"chart-cursor\" x1=\"6%\" x2=\"6%\" y1=\"48\" y2=\"760\" visibility=\"hidden\"/>");
     for (kind, label, path) in &series {
         let _ = write!(
             html,
-            "<g class=\"season-series season-{kind}\" data-series=\"{kind}\"><title>{label}</title>"
+            "<g class=\"season-series season-{kind}\" data-series=\"{kind}\" data-label=\"{}\">",
+            escape(label)
         );
         for (session, pair) in path.windows(2).enumerate() {
             let _ = write!(
@@ -342,11 +346,9 @@ pub(crate) fn render_seasonality(data: &Seasonality, year: i32) -> String {
         for (session, value) in path.iter().enumerate() {
             let _ = write!(
                 html,
-                "<circle cx=\"{:.4}%\" cy=\"{:.2}\" r=\"2\"><title>Sesja {}: {:.4}%</title></circle>",
+                "<circle cx=\"{:.4}%\" cy=\"{:.2}\" r=\"2\" data-return=\"{value}\"/>",
                 x(session),
                 y(*value),
-                session + 1,
-                number(*value) * 100.0
             );
         }
         html.push_str("</g>");
@@ -363,7 +365,7 @@ pub(crate) fn render_seasonality(data: &Seasonality, year: i32) -> String {
     }
     html.push_str("<text class=\"axis-label\" x=\"50%\" y=\"822\" text-anchor=\"middle\">Sesja miesiąca</text>");
     svg_end(&mut html);
-    html.push_str("</section>");
+    html.push_str("<div class=\"season-tooltip\" hidden><strong></strong><div class=\"season-tooltip-values\"></div></div></section>");
     html
 }
 

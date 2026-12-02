@@ -108,6 +108,16 @@ dd { margin: 0; min-height: 1.5em; font-size: 16px; overflow-wrap: anywhere; }
 .season-series.season-all { stroke: var(--text); }
 .season-series.season-five { stroke: var(--minus); }
 .season-series.season-ten { stroke: var(--muted); stroke-dasharray: 6 4; }
+[data-seasonality] { position: relative; }
+.seasonality-chart { cursor: crosshair; }
+.seasonality-chart:focus-visible { outline: 1px solid var(--muted); outline-offset: -1px; }
+.season-series .season-active { r: 5px; fill: var(--panel); stroke-dasharray: none; }
+.season-tooltip { position: absolute; z-index: 1; pointer-events: none; min-width: 13rem; padding: 10px 14px; border: 1px solid var(--line); background: var(--bg); box-shadow: 0 4px 16px #0006; }
+.season-tooltip strong { display: block; margin-bottom: 6px; font-size: 15px; }
+.season-tooltip-row { display: flex; justify-content: space-between; gap: 18px; font-size: 16px; }
+.season-tooltip-row.season-current { color: var(--plus); }
+.season-tooltip-row.season-five { color: var(--minus); }
+.season-tooltip-row.season-ten { color: var(--muted); }
 .knf-board { width: max-content; min-width: 100%; }
 .knf-board td, .knf-board thead th { text-align: right; white-space: nowrap; font-size: 16px; }
 .knf-board tbody th, .knf-board .company-column { text-align: left; position: sticky; left: 0; background: var(--panel); }
