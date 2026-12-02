@@ -44,6 +44,7 @@
 \usepackage{caption}
 \usepackage{lscape}
 \usepackage[numbers]{natbib}
+\usepackage{needspace}
 \usepackage{xurl}
 \usepackage{titlesec}
 \usepackage{ifthen}
@@ -52,6 +53,19 @@
 \renewcommand{\tabularxcolumn}[1]{>{\RaggedRight\arraybackslash}p{#1}}
 
 \graphicspath{{assets/}}
+\newcommand{\AppScreenshot}[2]{%
+    \IfFileExists{#1}{%
+        \includegraphics[width=\linewidth,height=0.46\textheight,keepaspectratio]{#1}%
+    }{%
+        \fbox{\parbox[c][#2][c]{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}{%
+            \centering Miejsce na zrzut ekranu\par\smallskip\small\nolinkurl{#1}%
+        }}%
+    }%
+}
+\newcommand{\BibliographyGroup}[1]{%
+    \Needspace{6\baselineskip}%
+    \item[]\hspace*{-\leftmargin}\textbf{#1}%
+}
 \newcolumntype{Y}{>{\centering\arraybackslash}X}
 \newcolumntype{j}{>{\raggedleft}p{200pt}}
 
@@ -173,7 +187,7 @@
 \hypersetup{pageanchor=true}
 \renewcommand{\contentsname}{\LARGE Spis treści}
 \setcounter{tocdepth}{1}
-\tableofcontents
+{\linespread{1.0}\selectfont\tableofcontents}
 \cleardoublepage
 
 \chapter*{Wstęp}
@@ -181,9 +195,9 @@
 
 Porównanie spółek giełdowych wymaga połączenia informacji o ich finansach, cenach akcji i zachowaniu inwestorów. Dane te pochodzą z różnych źródeł i zmieniają się w różnym czasie. Celem pracy jest przygotowanie aplikacji webowej \textit{rankr}, która zbiera te informacje i porządkuje spółki Giełdy Papierów Wartościowych w Warszawie (GPW) według ustalonych reguł punktowych.
 
-Projekt obejmuje koszyk 20 spółek zapisany w mapie WIG20 dołączonej do programu. Aplikacja pobiera dane, zapisuje je lokalnie i przedstawia wyniki trzech rodzin punktacji. Ranking służy do porównania spółek według przyjętych kryteriów. Horyzont 3--12 miesięcy wyznacza ramy planowanej oceny związku punktacji z późniejszymi zwrotami. Analiza makroekonomiczna jest opcjonalnym rozszerzeniem projektu.
+Projekt obejmuje koszyk 20 spółek zapisany w mapie WIG20 dołączonej do programu. Aplikacja pobiera dane, zapisuje je lokalnie i oblicza ocenę z trzech rodzin punktów. Dane finansowe opisują kondycję spółki, historia cen pozwala ocenić sezonowość i trend, a rejestr KNF pokazuje zmiany ujawnionych pozycji krótkich. Użytkownik może przejść od zbiorczego rankingu do danych i reguł użytych w ocenie wybranej spółki.
 
-% TODO(thesis): Complete the introduction after the evaluation and final scope are settled.
+Praca przedstawia źródła danych, organizację aplikacji, reguły punktacji i sposób prezentacji wyników. Obejmuje także stan archiwum i plan porównania ocen z późniejszymi zwrotami. Horyzont 3--12 miesięcy dotyczy tej planowanej oceny. Analiza makroekonomiczna jest opcjonalnym rozszerzeniem projektu.
 
 \cleardoublepage
 \chapter{Analiza problemu i źródła danych}
@@ -191,7 +205,7 @@ Projekt obejmuje koszyk 20 spółek zapisany w mapie WIG20 dołączonej do progr
 
 \section{Podstawowe pojęcia i cel porównania}
 
-Akcja jest papierem wartościowym dającym udział we własności spółki. Inwestor może uzyskać dochód dzięki wzrostowi jej ceny oraz wypłacie części zysku, czyli dywidendzie \cite{stocks}. Cena jednej akcji sama w sobie nie mówi jednak, czy spółka jest atrakcyjna inwestycyjnie. Akcja kosztująca 20 zł nie musi być tańsza w stosunku do wyników przedsiębiorstwa niż akcja kosztująca 200 zł.
+Akcja jest papierem wartościowym dającym udział we własności spółki. Inwestor może uzyskać dochód dzięki wzrostowi jej ceny oraz wypłacie części zysku, czyli dywidendzie \cite{biernacki,stocks}. Cena jednej akcji sama w sobie nie mówi jednak, czy spółka jest atrakcyjna inwestycyjnie. Akcja kosztująca 20 zł nie musi być tańsza w stosunku do wyników przedsiębiorstwa niż akcja kosztująca 200 zł.
 
 Zmianę ceny można przedstawić jako stopę zwrotu:
 \begin{equation}
@@ -199,7 +213,7 @@ Zmianę ceny można przedstawić jako stopę zwrotu:
 \end{equation}
 gdzie $P_0$ oznacza cenę początkową, a $P_1$ cenę końcową. Wzrost ze 100 do 110 zł daje $r=0{,}1$, czyli $10\%$. Ten prosty przykład pomija dywidendy i koszty transakcji. Pokazuje natomiast, dlaczego przy porównywaniu zmian cen potrzebna jest zmiana względna, a nie sama różnica w złotych.
 
-W projekcie zastosowano scoring, czyli przypisywanie punktów według jawnych reguł. Ranking powstaje przez uporządkowanie spółek według sumy tych punktów. Uwzględniono trzy rodziny informacji: dane finansowe, historię cen oraz zmiany ujawnionych pozycji krótkich. Wyższy wynik oznacza korzystniejszą ocenę według przyjętych reguł, bez przeliczania punktów na przewidywany procent zysku.
+Analiza fundamentalna wykorzystuje informacje o działalności i finansach spółki, a analiza techniczna opiera się na przebiegu notowań \cite{jajuga}. W projekcie zastosowano scoring, czyli przypisywanie punktów według jawnych reguł. Ranking łączy punkty za dane finansowe, historię cen i zmiany ujawnionych pozycji krótkich. Wyższy wynik oznacza korzystniejszą ocenę według przyjętych reguł, bez przeliczania punktów na przewidywany procent zysku.
 
 \section{Zakres porównania i wymagania}
 
@@ -461,9 +475,7 @@ Prezentacja & Widoki HTML i wykresy SVG & \texttt{page}, \texttt{charts} \\
 
 Strona główna pokazuje tabelę z kodem spółki, sektorem, trzema ocenami i ich sumą. Pusta komórka oznacza brak wyniku, a liczba zero pozostaje widoczna jako \texttt{0}. Wiersz prowadzi do karty spółki, na której są punkty i dane użyte do ich obliczenia. Widok sezonowości pokazuje przebieg cen w bieżącym miesiącu i ścieżki średnie z lat wcześniejszych. Widok historii punktów zestawia świece cenowe z zapisanymi ocenami na wspólnej osi czasu. Tablica KNF porównuje tygodniowe sumy ujawnionych pozycji krótkich dla wszystkich spółek.
 
-Serwer generuje dokumenty HTML i wykresy wektorowe w formacie SVG. Kod JavaScript w przeglądarce obsługuje podgląd wartości po wskazaniu punktu w sezonowości oraz podgląd, przesuwanie i powiększanie wykresu historii. Punktacja jest liczona w Rust na serwerze.
-
-% TODO(thesis): Revisit the architecture after the final interface and persistence scope are settled.
+Serwer generuje dokumenty HTML i wykresy w formacie SVG. Format ten zapisuje elementy obrazu, takie jak linie, kształty i napisy, w postaci wektorowej \cite{w3csvg}. Kod JavaScript w przeglądarce obsługuje podgląd wartości po wskazaniu punktu w sezonowości oraz podgląd, przesuwanie i powiększanie wykresu historii. Punktacja jest liczona w Rust na serwerze.
 
 \cleardoublepage
 \chapter{Model danych}
@@ -471,7 +483,7 @@ Serwer generuje dokumenty HTML i wykresy wektorowe w formacie SVG. Kod JavaScrip
 
 \section{Instrument i obserwacje}
 
-Spółkę identyfikują kod i ISIN. Każde pobranie ma zapisane źródło oraz czas \texttt{fetched\_at}; czas pobrania pozostaje odrębny od daty sesji i okresu raportu. Podstawowe dokumenty zestawiono w tabeli~\ref{tab:documents}.
+Spółkę identyfikują kod i ISIN. Mapa wiąże te identyfikatory z symbolem używanym przez Yahoo Finance. Program łączy obserwacje z różnych źródeł w wiersz rankingu oznaczony kodem spółki. Podstawowe dokumenty zestawiono w tabeli~\ref{tab:documents}.
 
 \begin{table}[htbp]
 \centering
@@ -486,15 +498,18 @@ Plik & Zawartość \\
 \texttt{fundamentals.json} & Dane finansowe, okres, waluta i jednostka \\
 \texttt{history.json} & Dzienne świece i przyczyny pominięcia niepoprawnych obserwacji \\
 \texttt{shorts.json} & ISIN, czas pobrania i lista ujawnionych pozycji \\
+\texttt{ranking.json} & Data rankingu, czas obliczenia, wersja punktacji i wyniki spółek \\
 \bottomrule
 \end{tabularx}
 \end{table}
+
+W archiwum występują różne rodzaje dat. Dzień sesji wskazuje, kiedy zawarto transakcje ujęte w świecy, a czas \texttt{fetched\_at} oznacza moment pobrania danych. Raport finansowy ma okres sprawozdawczy. W raportach banków osobno określa się datę dostępności danych, używaną do wyboru kwartału. Dla KNF tydzień odczytu wynika z daty pobrania, natomiast data obliczenia pozycji dotyczy wpisu pojedynczego posiadacza.
 
 \section{Liczby i brakujące wartości}
 
 Kwoty i ceny są przechowywane w typie \texttt{Decimal}, który zachowuje dziesiętny zapis liczb bez pośredniej konwersji do binarnego typu zmiennoprzecinkowego \cite{decimal}. Brak wartości jest zapisywany jako \texttt{null}, a przy prezentacji wyniku jako pusta komórka.
 
-% TODO(thesis): Add a compact data relationship diagram and examples of the final document fields.
+Przykładowo odczyt KNF może zawierać pustą listę pozycji. Jest to poprawna obserwacja o sumie zero. Brak pliku z danego tygodnia oznacza brak podstaw do ustalenia sumy. Program zachowuje tę różnicę w tablicy tygodniowej i w wyniku rodziny sentymentu.
 
 \cleardoublepage
 \chapter{Metodyka scoringu}
@@ -522,7 +537,7 @@ Przepływy operacyjne / wynik netto & $>1$ & $<0$ \\
 \end{tabularx}
 \end{table}
 
-Relacja zobowiązań do kapitału wymaga obu części zobowiązań: długo- i krótkoterminowej. Relacja przepływów do wyniku jest liczona tylko przy dodatnim wyniku netto. Brak potrzebnej kwoty lub zerowy mianownik daje \texttt{null}; brak wszystkich punktów oznacza brak wyniku rodziny.
+Marża netto mierzy część przychodów, która odpowiada wynikowi netto, a marża operacyjna dotyczy wyniku z działalności operacyjnej. Udział kapitału pokazuje, jaka część aktywów ma pokrycie w kapitale własnym. Relacja zobowiązań do kapitału wymaga obu części zobowiązań, długo- i krótkoterminowej. Relacja przepływów do wyniku pomaga ocenić, ile gotówki z działalności operacyjnej przypada na jednostkę zysku netto. Program liczy ją przy dodatnim zysku netto. Brak potrzebnej kwoty lub zerowy mianownik daje \texttt{null}. Brak wszystkich punktów oznacza brak wyniku rodziny.
 
 \subsection{Wpływ GICS na wybór reguł}
 \label{sec:gics-scoring}
@@ -535,7 +550,7 @@ Ocenę banku oparto na czterech miarach kondycji. Są to rentowność kapitału 
 
 Punkt wymaga odchylenia od mediany większego niż odpowiednio $2$, $0{,}5$, $1$ i $3$ punkty procentowe. Dodatni punkt daje wyższy ROE lub większa nadwyżka CET1 oraz niższy NPL lub C/I. Nadwyżka CET1 poniżej jednego punktu procentowego zawsze daje $-1$, a punkt dodatni wymaga nadwyżki co najmniej trzech punktów procentowych. Do porównania trafia ostatni kwartał, którego raporty wszystkich banków były dostępne przed dniem rankingu. Wynik opisuje względną kondycję banku i nie stanowi samodzielnej prognozy zmiany ceny akcji.
 
-% TODO(thesis): Expand the interpretation of the ratios and justify the adopted threshold convention.
+ROE oblicza się przez podzielenie zysku netto z czterech kwartałów przez średnią kapitału własnego z końca badanego kwartału i tego samego dnia rok wcześniej. NPL opisuje udział kredytów niepracujących w portfelu. Nadwyżka CET1 pokazuje, o ile wskaźnik kapitału podstawowego przekracza wymóg banku. Wskaźnik C/I określa, jaką część dochodów pochłaniają koszty działania. Przedziały neutralne pozwalają przypisać zero przy niewielkiej różnicy od punktu odniesienia. Ich szerokości przyjęto jako parametry reguł punktowych.
 
 \section{Punkty techniczne}
 
@@ -547,15 +562,25 @@ Symbol $S$ oznacza punkty sezonowości, a $G$ punkty trendu; każdy składnik pr
 
 Sezonowość wykorzystuje średnią zmian cen w tym samym miesiącu ze wszystkich dostępnych wcześniejszych lat. Zwrot miesiąca jest liczony między ostatnimi dostępnymi sesjami tego miesiąca i poprzedniego, z ceny skorygowanej, a przy jej braku ze zwykłego zamknięcia. Średnia powyżej $2\%$ daje $+1$, poniżej $-2\%$ daje $-1$, a pozostałe wartości zero. Wystarcza jeden poprawny historyczny miesiąc; brak takich obserwacji oznacza brak wyniku.
 
-Trend porównuje ostatnie zamknięcie ze SMA200, czyli średnią arytmetyczną 200 ostatnich dziennych zamknięć. Odchylenie mniejsze niż $3\%$ daje zero, a od $3\%$ cena powyżej średniej daje $+1$ i poniżej $-1$. Przy mniej niż 200 sesjach trend otrzymuje zero. Cały wynik techniczny jest niedostępny, jeśli brakuje sezonowości lub ostatnia świeca jest starsza niż 10 dni kalendarzowych.
+Dla każdego roku $y$ z dostępnymi cenami końca obu miesięcy program oblicza zwrot $r_y$. Następnie wyznacza średnią $R$ z $n$ takich lat.
+\begin{equation}
+    r_y=\frac{P_{y,\,\mathrm{koniec}}}{P_{y,\,\mathrm{poprz}}}-1,
+    \qquad R=\frac{1}{n}\sum_{y} r_y.
+\end{equation}
+Symbole $P_{y,\,\mathrm{koniec}}$ i $P_{y,\,\mathrm{poprz}}$ oznaczają ceny z ostatnich dostępnych sesji badanego i poprzedniego miesiąca. Dla stycznia ceną bazową jest zamknięcie z grudnia poprzedniego roku. Na przykład zwroty $4\%$ i $2\%$ dają średnią $3\%$, czyli jeden punkt sezonowości.
 
-% TODO(thesis): Add the detailed seasonality and SMA200 equations with a short numerical example.
+Trend porównuje ostatnie zamknięcie $C_{200}$ ze SMA200, czyli średnią arytmetyczną 200 ostatnich dziennych zamknięć. Odchylenie $d$ określa odległość ceny od średniej w relacji do tej średniej.
+\begin{equation}
+    \mathrm{SMA}_{200}=\frac{1}{200}\sum_{i=1}^{200} C_i,
+    \qquad d=\frac{\lvert C_{200}-\mathrm{SMA}_{200}\rvert}{\mathrm{SMA}_{200}}.
+\end{equation}
+Odchylenie mniejsze niż $3\%$ daje zero. Od $3\%$ cena powyżej średniej daje $+1$, a cena poniżej daje $-1$. Dla zamknięcia 96 zł i średniej 100 zł odchylenie wynosi $4\%$, więc punkt trendu wynosi $-1$. Razem z sezonowością z poprzedniego przykładu daje to wynik techniczny zero. Przy mniej niż 200 sesjach trend otrzymuje zero. Cały wynik techniczny jest niedostępny, jeśli brakuje sezonowości lub ostatnia świeca jest starsza niż 10 dni kalendarzowych.
 
 \section{Sygnał z rejestru KNF}
 
 Ranking porównuje ostatni odczyt od początku bieżącego tygodnia ISO z ostatnim odczytem bezpośrednio poprzedniego tygodnia tego samego instrumentu. Tydzień zaczyna się w poniedziałek, a do jego wyznaczenia służy data pobrania rejestru według UTC. Wzrost sumy ujawnionych pozycji daje $-1$, spadek $+1$, a niezmieniona suma zero. Poprawny odczyt z pustą listą pozycji ma sumę zero. Przy braku odczytu w którymkolwiek z dwóch tygodni wynik sentymentu przyjmuje wartość \texttt{null}.
 
-% TODO(thesis): Add one worked example using two archived KNF observations.
+W lokalnym archiwum suma ujawnionych pozycji dla KRUK wyniosła $2{,}89\%$ w odczycie z 20 listopada 2026 r. i $2{,}43\%$ w odczycie z 29 listopada 2026 r. Były to ostatnie odczyty dwóch kolejnych tygodni ISO, odpowiednio 47. i 48. Suma spadła o $0{,}46$ punktu procentowego, co według reguły daje $+1$. Względem pierwszego odczytu zmiana wyniosła około $-15{,}92\%$. Tablica KNF pokazuje obie miary zmiany. Przy poprzedniej sumie równej zero dostępna jest różnica w punktach procentowych, a zmiana względna pozostaje pusta.
 
 \section{Wynik końcowy}
 
@@ -580,9 +605,38 @@ Po odświeżeniu danych strona jest dostępna pod adresem \url{http://127.0.0.1:
 
 \section{Przetwarzanie danych}
 
-Parsery sprawdzają metadane i układ odpowiedzi, a moduły obliczeniowe pracują na odczytanych strukturach. Niepoprawny plik jest zgłaszany i pomijany. Do rankingu wybierane są najnowsze dostępne obserwacje według czasu pobrania.
+W tabeli finansowej GPW / Notoria parser wyszukuje rozpoznawane nazwy wierszy i przypisuje im wartości liczbowe. Odczyt okresu, waluty i mnożnika pozwala powiązać kwotę z konkretnym raportem. Gdy odpowiedź zawiera kilka rozpoznanych tabel finansowych albo sprzeczne wartości tego samego pola, program odrzuca odpowiedź i archiwizuje przyczynę. Poprzedni raport pozostaje dostępny do obliczeń.
 
-% TODO(thesis): Add selected implementation examples for parsing, daily history refresh and HTML rendering.
+Historia cen jest pobierana jako pełna seria, ponieważ dostawca może skorygować świece z wcześniejszych sesji. Po odrzuceniu niedokończonych lub wadliwych świec program sprawdza, czy nowa seria zawiera daty wszystkich poprawnych sesji z istniejącego zapisu. Brak takiej daty wstrzymuje podmianę. Jeśli seria przejdzie sprawdzenie, program zapisuje ją do pliku tymczasowego, a potem zastępuje poprzedni plik gotową wersją.
+
+\section{Prezentacja danych w przeglądarce}
+
+Tabela rankingu i karta spółki korzystają z tej samej funkcji obliczającej punkty. Tabela wyświetla sumy, a na karcie widoczne są również kwoty, wskaźniki i daty potrzebne do wyjaśnienia wyniku. Karta odczytuje dane wskazanej spółki z indeksu plików utworzonego podczas uruchomienia. Rysunki~\ref{fig:app-ranking} i~\ref{fig:app-company} przedstawiają przejście od rankingu do szczegółów oceny.
+
+\begin{figure}[htbp]
+\centering
+\AppScreenshot{screenshots/frontend-ranking.png}{48mm}
+\caption{Strona główna aplikacji z rankingiem spółek. Tabela pokazuje sektor, punkty poszczególnych rodzin i wynik końcowy. Kliknięcie wiersza otwiera kartę spółki.}
+\label{fig:app-ranking}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\AppScreenshot{screenshots/frontend-karta-spolki.png}{62mm}
+\caption{Karta wybranej spółki. Pod punktami widoczne są dane użyte do oceny, w tym wskaźniki, kwoty źródłowe i daty odczytów.}
+\label{fig:app-company}
+\end{figure}
+
+Na wykresie historii wspólna oś łączy daty dostępnych świec i zapisanych wyników, jak na rysunku~\ref{fig:app-history}. Każda zaobserwowana data zajmuje jedno miejsce, dzięki czemu dni bez danych nie tworzą pustych odstępów kalendarzowych. Zero w zapisanym wyniku oznacza pozioma kreska. Brak końcowej oceny zostawia miejsce bez słupka. Wykres otwiera się w zakresie ostatnich trzech miesięcy dostępnych danych, a użytkownik może zmieniać zakres w przeglądarce.
+
+\begin{figure}[htbp]
+\centering
+\AppScreenshot{screenshots/frontend-historia-punktow.png}{56mm}
+\caption{Historia punktów wybranej spółki. Świece cenowe i słupki zapisanych ocen mają wspólną oś czasu. Wskazanie świecy odsłania datę i dane sesji.}
+\label{fig:app-history}
+\end{figure}
+
+Widok sezonowości podaje miesięczny zwrot historyczny i pokazuje przebieg cen w ramach miesiąca. Zwrot miesięczny w nagłówku ma za punkt odniesienia zamknięcie poprzedniego miesiąca. Linie na wykresie zaczynają się od zera w pierwszej sesji analizowanego miesiąca. Kolejne punkty odpowiadają numerom sesji i są uśredniane dla tych numerów, które występują we wszystkich latach danej próby. Średnie z ostatnich pięciu i dziesięciu dostępnych lat pojawiają się po zebraniu odpowiedniej liczby obserwacji.
 
 \cleardoublepage
 \chapter{Testy i walidacja}
@@ -590,12 +644,7 @@ Parsery sprawdzają metadane i układ odpowiedzi, a moduły obliczeniowe pracuj�
 
 \section{Sprawdzenie programu}
 
-Testy obejmują parsery, zapis, progi punktacji, łączenie rodzin i prezentację brakujących wartości. Korzystają z kontrolowanych danych oraz lokalnego serwera testowego. Zestaw można uruchomić poleceniem:
-\begin{verbatim}
-cargo test --workspace --locked --offline
-\end{verbatim}
-
-% TODO(thesis): Document the final test cases and a repeatable check of the complete local workflow.
+% TODO(thesis): Uzupełnić rozdział o sprawdzeniu poprawności programu.
 
 \section{Ograniczenia}
 \label{sec:limitations}
@@ -604,57 +653,66 @@ Wagi rodzin są równe, ale ich zakresy są różne. Fundamenty mają od $-5$ do
 
 Mediana banków przemieszcza się wraz z poziomem wskaźników w sektorze. Jeżeli wszystkie banki poprawią wskaźnik o tyle samo, ich pozycje względem mediany pozostaną takie same. Dlatego na karcie spółki podano także bezwzględne wartości wskaźników. Dla ubezpieczycieli i pozostałych usług finansowych nadal obowiązują wspólne progi udziału kapitału.
 
-Program korzysta ze stałej mapy spółek. Widok historii banku odtwarza fundament według daty dostępności raportów i zachowuje technikę oraz sentyment ze starszego zapisu. Spółki spoza grupy bankowej zachowują zapisany wynik. Pełne odtworzenie rankingu spoza okresu archiwum wymagałoby ustalenia historycznego składu indeksu i dostępności wszystkich danych.
+Program korzysta ze stałej mapy spółek. Zmiany składu indeksu ograniczają więc możliwość uogólnienia wyników na inne okresy i koszyki. Widok historii banku może odtworzyć fundament według daty dostępności raportów i zachować technikę oraz sentyment ze starszego zapisu. Część danych bankowych z drugiego kwartału 2026 r. pochodzi z porównawczych kolumn późniejszych raportów, w których mogły już wystąpić korekty. Dlatego do oceny przydatności rankingu należy wykorzystać oryginalne zapisy oznaczone wersją punktacji. Pełne odtworzenie rankingu sprzed początku archiwum wymagałoby ustalenia historycznego składu indeksu i rzeczywistej dostępności danych.
 
 \section{Ocena przydatności rankingu}
 
-Ocena przydatności rankingu wymaga porównania zapisanych punktów z późniejszymi zwrotami. Przy każdym uruchomieniu, po próbie odświeżenia danych, program zapisuje dostępne wiersze rankingu wraz z datą UTC, czasem obliczenia, wersją punktacji i wynikami poszczególnych rodzin. Kolejne uruchomienia zachowują osobne zapisy. Wykres wybiera ostatni zapis z danego dnia dla spółki i rysuje słupek, gdy zapis zawiera wynik końcowy. Zachowany wynik można następnie porównać ze zmianą ceny w ustalonym okresie.
+Przy uruchomieniu, po próbie odświeżenia danych, program zapisuje dostępne wiersze rankingu wraz z datą UTC, czasem obliczenia, wersją punktacji i wynikami poszczególnych rodzin. Kolejne uruchomienia zachowują osobne pliki. Wykres wybiera ostatni zapis z danego dnia dla spółki i rysuje słupek, gdy dostępny jest wynik końcowy.
 
-% TODO(thesis): Define the observation period, return calculation, benchmark and treatment of tied scores.
-% TODO(thesis): Add actual evaluation results with sample size and data coverage; do not infer 6-12 month performance from a shorter observation.
+\subsection{Stan zebranego archiwum}
+
+Przegląd lokalnego archiwum objął zapisy od 29 października do 2 grudnia 2026 r. W tym okresie zgromadzono 45 plików rankingu z 22 dni UTC. Dla każdej daty wybrano ostatni plik według czasu obliczenia i policzono wiersze z uzupełnionym wynikiem końcowym. Tak otrzymano 440 ocen spółek, po 20 na każdy z 22 dni. Rozkład wersji przedstawia tabela~\ref{tab:ranking-archive}.
+
+\begin{table}[htbp]
+\centering
+\caption{Pokrycie lokalnego archiwum rankingów do 2 grudnia 2026 r.}
+\label{tab:ranking-archive}
+\small
+\begin{tabularx}{\textwidth}{Xrr}
+\toprule
+Wersja punktacji & Pliki & Dni według ostatniego zapisu \\
+\midrule
+\texttt{v1} & 20 & 7 \\
+\texttt{v2-weekly-sentiment} & 21 & 14 \\
+\texttt{v3-bank-fundamentals} & 4 & 1 \\
+\midrule
+Łącznie & 45 & 22 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Obecną wersję punktacji zapisano w tym archiwum w jednym dniu. W dniu odczytu od pierwszego zapisu upłynęło niewiele ponad miesiąc, więc żadna obserwacja nie miała pełnego trzymiesięcznego okresu dalszych notowań. Zebrane dane dokumentują działanie archiwum i dostępność punktów. Ocena związku punktacji z późniejszymi zwrotami wymaga dłuższej obserwacji jednej wersji.
+
+\subsection{Plan porównania z późniejszymi zwrotami}
+
+Podstawowy okres porównania obejmie trzy miesiące. Dla każdej daty zostanie wybrany ostatni zapis danej wersji. Ceną początkową będzie skorygowane zamknięcie pierwszej sesji GPW po dacie rankingu, a końcową skorygowane zamknięcie pierwszej sesji przypadającej co najmniej trzy miesiące po sesji początkowej. Obserwacja wejdzie do porównania tylko wtedy, gdy zawiera pełny wynik i obie ceny. Dla każdej daty zostanie podana liczba spółek spełniających te warunki.
+
+Dla każdej daty współczynnik korelacji rang Spearmana określi zgodność kolejności według punktów z kolejnością według późniejszych zwrotów. Przy remisie spółki otrzymają średnią rangę z zajętych miejsc \cite{nistspearman}. Dodatnia wartość wskaże, że w badanej grupie wyższe punkty zwykle towarzyszyły wyższym zwrotom. Jeśli punkty lub zwroty wszystkich spółek są jednakowe, współczynnik dla tej daty pozostaje nieokreślony.
+
+Osobno zostanie porównana średnia stopa zwrotu spółek z górnej i dolnej ćwiartki rankingu. Początkowa liczebność każdej grupy odpowiada jednej czwartej próby, zaokrąglonej w górę. Do grupy zostaną włączone także wszystkie spółki z wynikiem równym wynikowi na jej granicy. Daty z pokrywającymi się grupami zostaną pominięte w tym porównaniu.
+
+Punktem odniesienia będzie kolejność spółek według wcześniejszego zwrotu z 20 sesji, liczona wyłącznie z cen dostępnych przed datą rankingu. Porównanie obu kolejności obejmie te same spółki i daty. Wyniki zostaną przedstawione osobno dla każdej wersji punktacji. Ponieważ trzymiesięczne okna sąsiednich dat się nakładają, liczba zapisów będzie podawana jako liczba obserwacji, a wyniki zostaną opisane bez traktowania tych obserwacji jako niezależnych.
+
+% TODO(thesis): Uzupełnić wyniki porównania po zebraniu pełnych okien zwrotu.
 
 \cleardoublepage
 \chapter{Podsumowanie}
 
-Przygotowano lokalną aplikację, która pobiera dane finansowe, historię cen i ujawnione pozycje krótkie, oblicza trzy rodziny punktów oraz przedstawia ich sumę w przeglądarce. Obliczenia są oddzielone od pobierania danych i korzystają z lokalnych plików JSON. Dalszego opracowania wymaga ocena przydatności uzyskanej kolejności spółek.
+Przygotowano lokalną aplikację, która pobiera dane finansowe, historię cen i ujawnione pozycje krótkie oraz porządkuje 20 spółek według jawnych reguł. Karta spółki pozwala sprawdzić, z czego pochodzi ocena. Wykresy udostępniają sezonowość, ceny i historię punktów, a tablica KNF przedstawia tygodniowe zmiany ujawnionych pozycji krótkich.
 
-% TODO(thesis): Complete the conclusions after the evaluation and final implementation scope are settled.
+Zapis rankingu utrwala ocenę i wersję reguł z chwili uruchomienia programu. Jest to podstawa oceny zaproponowanej metody, gdy obserwacje osiągną wymagany horyzont. Dotychczasowe archiwum pozwala opisać pokrycie danych i rozróżnić okresy stosowania poszczególnych wersji.
 
 \cleardoublepage
 \phantomsection
 \addcontentsline{toc}{chapter}{Bibliografia}
 \begin{thebibliography}{99}
 
-\bibitem{stocks}
-U.S. Securities and Exchange Commission, Investor.gov.
-\newblock \textit{Stocks -- FAQs}.
-\newblock \url{https://www.investor.gov/introduction-investing/investing-basics/investment-products/stocks}.
-\newblock Dostęp: 28.10.2026.
+\BibliographyGroup{Interfejsy API i źródła danych}
 
 \bibitem{gpwbenchmark}
 GPW Benchmark.
 \newblock \textit{Karta indeksu WIG20}.
 \newblock \url{https://gpwbenchmark.pl/karta-indeksu?isin=PL9999999987}.
-\newblock Dostęp: 28.10.2026.
-
-\bibitem{gics}
-MSCI.
-\newblock \textit{The Global Industry Classification Standard (GICS)}.
-\newblock \url{https://www.msci.com/indexes/index-resources/gics}.
-\newblock Dostęp: 28.10.2026.
-
-\bibitem{gicsmethodology}
-MSCI.
-\newblock \textit{Global Industry Classification Standard (GICS) Methodology}.
-\newblock Sierpień 2024, s.~5--12.
-\newblock \url{https://www.msci.com/downloads/web/msci-com/indexes/index-resources/gics/MSCI_Global_Industry_Classification_Standard_(GICS%C2%AE)_Methodology_20240801.pdf}.
-\newblock Dostęp: 28.10.2026.
-
-\bibitem{gicssectors}
-MSCI, S\&P Global.
-\newblock \textit{Global Industry Classification Sector (GICS)}.
-\newblock Definicje sektorów obowiązujące od zamknięcia sesji 17.03.2023, s.~1--2.
-\newblock \url{https://www.msci.com/documents/1296102/11185224/GICS%2BSector%2BDefinitions%2B2023.pdf}.
 \newblock Dostęp: 28.10.2026.
 
 \bibitem{yahoo}
@@ -663,23 +721,13 @@ Yahoo Help.
 \newblock \url{https://in.help.yahoo.com/kb/adjusted-close-sln28256.html}.
 \newblock Dostęp: 28.10.2026.
 
-\bibitem{ebarisk}
-Europejski Urząd Nadzoru Bankowego.
-\newblock \textit{Risk Dashboard, Q2 2026}, załącznik z definicjami wskaźników.
-\newblock \url{https://eba.europa.eu/risk-and-data-analysis/risk-analysis/risk-monitoring/risk-dashboard}.
-\newblock Dostęp: 02.12.2026.
-
-\bibitem{statements}
-U.S. Securities and Exchange Commission.
-\newblock \textit{Beginners' Guide to Financial Statement}.
-\newblock \url{https://www.sec.gov/about/reports-publications/investorpubsbegfinstmtguide}.
-\newblock Dostęp: 28.10.2026.
-
 \bibitem{knfshorts}
 Komisja Nadzoru Finansowego.
 \newblock \textit{Rejestr krótkiej sprzedaży}.
 \newblock \url{https://www.knf.gov.pl/podmioty/Rejestry_i_Ewidencje/rks?articleId=56674&p_id=18}.
 \newblock Dostęp: 28.10.2026.
+
+\BibliographyGroup{Dokumentacja programistyczna}
 
 \bibitem{rust}
 Rust Project Developers.
@@ -716,6 +764,72 @@ Autorzy biblioteki rust\_decimal.
 \newblock \textit{Dokumentacja rust\_decimal, wersja 1.43.0}.
 \newblock \url{https://docs.rs/rust_decimal/1.43.0/rust_decimal/}.
 \newblock Dostęp: 28.10.2026.
+
+\bibitem{w3csvg}
+World Wide Web Consortium.
+\newblock \textit{About SVG}.
+\newblock \url{https://www.w3.org/Graphics/SVG/About}.
+\newblock Dostęp: 02.12.2026.
+
+\BibliographyGroup{Literatura i materiały merytoryczne}
+
+\bibitem{biernacki}
+Piotr Biernacki.
+\newblock \textit{Jak zacząć inwestować. Poradnik inwestora}.
+\newblock Wydanie III uaktualnione, Fundacja Edukacji Rynku Kapitałowego, Warszawa 2005, s.~23--24.
+\newblock \url{https://www.knf.gov.pl/knf/pl/komponenty/img/poradnik_inwestora_jak_zaczac_inwestowac_2155.pdf}.
+\newblock Dostęp: 02.12.2026.
+
+\bibitem{stocks}
+U.S. Securities and Exchange Commission, Investor.gov.
+\newblock \textit{Stocks -- FAQs}.
+\newblock \url{https://www.investor.gov/introduction-investing/investing-basics/investment-products/stocks}.
+\newblock Dostęp: 28.10.2026.
+
+\bibitem{jajuga}
+Krzysztof Jajuga.
+\newblock \textit{Podstawowe strategie inwestowania}.
+\newblock Wydanie III uaktualnione, Komisja Nadzoru Finansowego, Warszawa 2009, s.~5--12.
+\newblock \url{https://www.knf.gov.pl/knf/pl/komponenty/img/Podstawowe%2Bstrategie%2Binwestowania_17590.pdf}.
+\newblock Dostęp: 02.12.2026.
+
+\bibitem{gics}
+MSCI.
+\newblock \textit{The Global Industry Classification Standard (GICS)}.
+\newblock \url{https://www.msci.com/indexes/index-resources/gics}.
+\newblock Dostęp: 28.10.2026.
+
+\bibitem{gicsmethodology}
+MSCI.
+\newblock \textit{Global Industry Classification Standard (GICS) Methodology}.
+\newblock Sierpień 2024, s.~5--12.
+\newblock \url{https://www.msci.com/downloads/web/msci-com/indexes/index-resources/gics/MSCI_Global_Industry_Classification_Standard_(GICS%C2%AE)_Methodology_20240801.pdf}.
+\newblock Dostęp: 28.10.2026.
+
+\bibitem{gicssectors}
+MSCI, S\&P Global.
+\newblock \textit{Global Industry Classification Sector (GICS)}.
+\newblock Definicje sektorów obowiązujące od zamknięcia sesji 17.03.2023, s.~1--2.
+\newblock \url{https://www.msci.com/documents/1296102/11185224/GICS%2BSector%2BDefinitions%2B2023.pdf}.
+\newblock Dostęp: 28.10.2026.
+
+\bibitem{ebarisk}
+Europejski Urząd Nadzoru Bankowego.
+\newblock \textit{Risk Dashboard, Q2 2026}, załącznik z definicjami wskaźników.
+\newblock \url{https://eba.europa.eu/risk-and-data-analysis/risk-analysis/risk-monitoring/risk-dashboard}.
+\newblock Dostęp: 02.12.2026.
+
+\bibitem{statements}
+U.S. Securities and Exchange Commission.
+\newblock \textit{Beginners' Guide to Financial Statement}.
+\newblock \url{https://www.sec.gov/about/reports-publications/investorpubsbegfinstmtguide}.
+\newblock Dostęp: 28.10.2026.
+
+\bibitem{nistspearman}
+National Institute of Standards and Technology.
+\newblock \textit{Rank Correlation Independence Test}, dokumentacja Dataplot.
+\newblock \url{https://itl.nist.gov/div898/software/dataplot/refman1/auxillar/rankcorr.htm}.
+\newblock Dostęp: 02.12.2026.
 
 \end{thebibliography}
 
@@ -783,7 +897,6 @@ This thesis describes \textit{rankr}, a local web application written in Rust fo
        \textbf{Lp.} & \multicolumn{1}{c|}{\textbf{Obszar wykorzystywania}} & \multicolumn{1}{c|}{\textbf{Narzędzie}} \\ \hline
        1 & Wsparcie w redakcji fragmentów pracy oraz korekta techniczna. & ChatGPT / Codex \\ \hline
        2 & Wsparcie w planowaniu zakresu pracy oraz przygotowaniu testów. & ChatGPT / Codex \\ \hline
-       3 & Wsparcie w analizie dokumentacji technicznej i przygotowaniu prezentacji postępu prac. & ChatGPT / Codex \\ \hline
     \end{tabularx}
 \end{table}
 
