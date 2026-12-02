@@ -5,6 +5,7 @@
     const iso = day => new Date(day * DAY).toISOString().slice(0, 10);
     const parseDay = value => Math.floor(Date.parse(value + "T00:00:00Z") / DAY);
     const span = range => range.end - range.start + 1;
+    const priceFormat = new Intl.NumberFormat("pl-PL", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
     function clampWindow(start, end, domain) {
         if (![start, end, domain.start, domain.end].every(Number.isFinite)) return null;
@@ -42,6 +43,8 @@
         const svg = panel.querySelector(".price-score-chart");
         if (!svg) return;
         const first = parseDay(panel.dataset.firstScore);
+        const priceTop = Number(svg.dataset.priceTop);
+        const priceBottom = Number(svg.dataset.priceBottom);
         const candles = Array.from(svg.querySelectorAll(".candle"), node => ({
             node, day: parseDay(node.dataset.date),
             open: Number(node.dataset.open), high: Number(node.dataset.high),
@@ -86,7 +89,7 @@
             for (const candle of visible) { low = Math.min(low, candle.low); high = Math.max(high, candle.high); }
             const padding = Math.max((high - low) * 0.06, high * 0.005, 0.01);
             const bottom = Math.max(0, low - padding), top = high + padding;
-            const y = value => 36 + (top - value) / (top - bottom) * 300;
+            const y = value => priceTop + (top - value) / (top - bottom) * (priceBottom - priceTop);
             const width = Math.min(88 / span(range) * 0.65, 1.2);
             for (const candle of candles) {
                 const show = inside(candle.index, range);
@@ -134,7 +137,8 @@
             const index = Math.min(range.end, range.start + Math.floor(pointerFraction(event) * span(range)));
             const day = dates[index];
             const candle = candleByDay.get(day), value = scoreByDay.get(day);
-            const price = candle ? `O ${candle.open} · H ${candle.high} · L ${candle.low} · C ${candle.close}` : "brak świecy";
+            const price = candle ? [`O ${priceFormat.format(candle.open)}`, `H ${priceFormat.format(candle.high)}`,
+                `L ${priceFormat.format(candle.low)}`, `C ${priceFormat.format(candle.close)}`].join(" · ") : "brak świecy";
             tooltip.textContent = `${iso(day)} · ${price} · Ocena: ${value === undefined ? "brak" : value}`;
             const x = percent(xForIndex(index, range)); cursor.setAttribute("x1", x); cursor.setAttribute("x2", x);
             cursor.setAttribute("visibility", "visible");

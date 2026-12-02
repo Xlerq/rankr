@@ -26,9 +26,9 @@ pub(crate) struct ShortTotal {
 const LEFT: f64 = 6.0;
 const RIGHT: f64 = 94.0;
 const PRICE_TOP: f64 = 36.0;
-const PRICE_BOTTOM: f64 = 336.0;
-const SCORE_TOP: f64 = 386.0;
-const SCORE_BOTTOM: f64 = 470.0;
+const PRICE_BOTTOM: f64 = 424.0;
+const SCORE_TOP: f64 = 484.0;
+const SCORE_BOTTOM: f64 = 694.0;
 const SCORE_REFERENCE_LIMIT: f64 = 7.0;
 
 /// One slot per observed date. Closed-market days without a score take no space.
@@ -106,19 +106,28 @@ pub(crate) fn render(candles: &[OhlcCandle], currency: &str, scores: &[SavedScor
 <details class="chart-dates"><summary>Daty</summary><div><label>Od <input type="date" data-from></label><label>Do <input type="date" data-to></label><button type="button" data-apply>Pokaż</button></div></details><output class="chart-range" data-range-label></output></div>"#);
         let end = *axis.dates.last().unwrap();
         let quarter_start = end.checked_sub_months(Months::new(3)).unwrap_or(end);
-        let attrs = format!("data-quarter-start=\"{quarter_start}\" tabindex=\"0\"");
-        let mut svg = svg_start("price-score-chart", "Cena i zapisane wyniki", 520.0, &attrs);
+        let attrs = format!(
+            "data-quarter-start=\"{quarter_start}\" data-price-top=\"{PRICE_TOP}\" data-price-bottom=\"{PRICE_BOTTOM}\" tabindex=\"0\""
+        );
+        let mut svg = svg_start("price-score-chart", "Cena i zapisane wyniki", 740.0, &attrs);
         let _ = write!(
             svg,
             "<text class=\"panel-label\" x=\"6%\" y=\"22\">Cena {}</text><g class=\"price-chart\">",
             escape(currency)
         );
         draw_prices(&mut svg, candles, &axis);
-        svg.push_str("</g><text class=\"panel-label\" x=\"6%\" y=\"366\">Wynik</text><g class=\"score-chart\">");
+        let _ = write!(
+            svg,
+            "</g><text class=\"panel-label\" x=\"6%\" y=\"{}\">Wynik</text><g class=\"score-chart\">",
+            SCORE_TOP - 18.0
+        );
         draw_scores(&mut svg, scores, &axis);
         svg.push_str("</g><g class=\"time-axis\">");
-        axis.draw(&mut svg, 506.0);
-        svg.push_str("</g><line class=\"chart-cursor\" x1=\"6%\" x2=\"6%\" y1=\"36\" y2=\"470\" visibility=\"hidden\"/>");
+        axis.draw(&mut svg, SCORE_BOTTOM + 32.0);
+        let _ = write!(
+            svg,
+            "</g><line class=\"chart-cursor\" x1=\"6%\" x2=\"6%\" y1=\"{PRICE_TOP}\" y2=\"{SCORE_BOTTOM}\" visibility=\"hidden\"/>"
+        );
         svg_end(&mut svg);
         html.push_str(&svg);
         html.push_str("<div class=\"chart-tooltip\" data-tooltip aria-live=\"off\"></div>");
@@ -187,17 +196,17 @@ fn draw_prices(svg: &mut String, candles: &[OhlcCandle], axis: &DateAxis) {
         let body_width = (axis.step * 0.65).min(1.2);
         let _ = write!(
             svg,
-            "<g class=\"candle {class}\" data-date=\"{}\" data-x=\"{x:.6}\" data-open=\"{}\" data-high=\"{}\" data-low=\"{}\" data-close=\"{}\"><title>{}: O {} · H {} · L {} · C {}</title><line x1=\"{x:.6}%\" y1=\"{:.2}\" x2=\"{x:.6}%\" y2=\"{:.2}\"/><rect x=\"{:.6}%\" y=\"{body_top:.2}\" width=\"{body_width:.6}%\" height=\"{body_height:.2}\"/></g>",
+            "<g class=\"candle {class}\" data-date=\"{}\" data-x=\"{x:.6}\" data-open=\"{}\" data-high=\"{}\" data-low=\"{}\" data-close=\"{}\"><title>{}: O {:.2} · H {:.2} · L {:.2} · C {:.2}</title><line x1=\"{x:.6}%\" y1=\"{:.2}\" x2=\"{x:.6}%\" y2=\"{:.2}\"/><rect x=\"{:.6}%\" y=\"{body_top:.2}\" width=\"{body_width:.6}%\" height=\"{body_height:.2}\"/></g>",
             candle.date,
             candle.open,
             candle.high,
             candle.low,
             candle.close,
             candle.date,
-            candle.open,
-            candle.high,
-            candle.low,
-            candle.close,
+            candle.open.round_dp(2),
+            candle.high.round_dp(2),
+            candle.low.round_dp(2),
+            candle.close.round_dp(2),
             y(candle.high),
             y(candle.low),
             x - body_width / 2.0

@@ -28,7 +28,7 @@ pub fn score(older: Option<&ShortsSnapshot>, newer: Option<&ShortsSnapshot>) -> 
     }
 }
 
-fn total(snapshot: &ShortsSnapshot) -> Decimal {
+pub(crate) fn total(snapshot: &ShortsSnapshot) -> Decimal {
     snapshot
         .positions
         .iter()

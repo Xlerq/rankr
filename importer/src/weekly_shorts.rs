@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 
-use crate::charts::ShortTotal;
+use crate::{charts::ShortTotal, sentiment};
 
 pub(crate) struct WeeklyShort {
     /// Monday of the ISO week, based on the fetch timestamp in UTC.
@@ -38,6 +38,14 @@ pub(crate) struct BoardRow {
     pub code: String,
     pub weekly: BTreeMap<NaiveDate, WeeklyShort>,
     pub sentiment_score: Option<i8>,
+    pub change: Option<WeeklyChange>,
+}
+
+pub(crate) struct WeeklyChange {
+    pub previous_total: Decimal,
+    pub absolute: Decimal,
+    /// Ratio to the previous total. Undefined when that total is zero.
+    pub relative: Option<Decimal>,
 }
 
 pub(crate) struct KnfBoard {
@@ -64,15 +72,24 @@ pub(crate) fn board(
                 .filter(|snapshot| snapshot.fetched_at.date_naive() <= as_of)
                 .map(|snapshot| ShortTotal {
                     fetched_at: snapshot.fetched_at,
-                    total: snapshot
-                        .positions
-                        .iter()
-                        .map(|position| position.net_short_position_percent)
-                        .sum(),
+                    total: sentiment::total(snapshot),
                 })
                 .collect::<Vec<_>>();
             let (newer, older) = crate::ranking::shorts_pair(&snapshots, as_of);
-            let sentiment_score = crate::sentiment::score(older.as_ref(), newer.as_ref());
+            let sentiment_score = sentiment::score(older.as_ref(), newer.as_ref());
+            let change = older
+                .as_ref()
+                .zip(newer.as_ref())
+                .and_then(|(older, newer)| {
+                    sentiment_score?;
+                    let previous_total = sentiment::total(older);
+                    let absolute = sentiment::total(newer) - previous_total;
+                    Some(WeeklyChange {
+                        previous_total,
+                        absolute,
+                        relative: absolute.checked_div(previous_total),
+                    })
+                });
             let weekly = group(&observations)
                 .into_iter()
                 .map(|observation| {
@@ -84,6 +101,7 @@ pub(crate) fn board(
                 code: code.clone(),
                 weekly,
                 sentiment_score,
+                change,
             }
         })
         .collect();

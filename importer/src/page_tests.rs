@@ -314,6 +314,26 @@ async fn axum_serves_ranking_card_and_polish_not_found() {
     assert_eq!(response.status(), StatusCode::OK);
     let html = ParsedHtml::parse_document(&response.text().await.unwrap());
     assert_eq!(text(&html, "select option[selected]"), ["PGE"]);
+    let link = html
+        .select(&Selector::parse(".page-buttons a[href^='/sezonowosc']").unwrap())
+        .next()
+        .unwrap()
+        .value()
+        .attr("href")
+        .unwrap();
+    assert_eq!(link, "/sezonowosc?spolka=PGE");
+    let response = client
+        .get(format!("http://{address}{link}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = ParsedHtml::parse_document(&response.text().await.unwrap());
+    assert_eq!(text(&html, "select option[selected]"), ["PGE"]);
+    assert_eq!(
+        text(&html, ".page-buttons a[href='/historia?spolka=PGE']"),
+        ["Historia punktów"]
+    );
     server.abort();
 }
 
@@ -352,8 +372,8 @@ fn company_without_saved_rankings_gets_real_candles_and_empty_score_panel() {
     assert_eq!(
         text(&html, ".price-chart .candle title"),
         [
-            "2020-01-02: O 10 · H 13 · L 9 · C 12",
-            "2026-09-18: O 12 · H 13 · L 10 · C 11"
+            "2020-01-02: O 10.00 · H 13.00 · L 9.00 · C 12.00",
+            "2026-09-18: O 12.00 · H 13.00 · L 10.00 · C 11.00"
         ]
     );
     assert_eq!(text(&html, ".price-chart .positive").len(), 1);
@@ -556,7 +576,7 @@ fn candles_and_scores_share_a_compressed_axis_and_keep_score_only_dates() {
     // Six years and a one-day gap each take exactly one observed-date step.
     assert!(((x(friday) - x(first)) - (x(saturday) - x(friday))).abs() < 0.00001);
     for mark in [friday, saturday] {
-        assert!(mark.value().attr("y").unwrap().parse::<f64>().unwrap() >= 386.0);
+        assert!(mark.value().attr("y").unwrap().parse::<f64>().unwrap() >= 484.0);
     }
     assert!(
         text(&html, ".price-score-chart .time-axis .axis-label")
@@ -616,12 +636,12 @@ fn weekly_shorts_select_the_latest_reading_of_each_iso_week_including_zero() {
             );
         }
         let html = ParsedHtml::parse_document(&board_page(directory.path()));
-        assert_eq!(text(&html, ".knf-board tbody tr").len(), 1);
+        assert_eq!(text(&html, ".knf-history tbody tr").len(), 1);
         assert_eq!(
             text(&html, ".knf-board thead .weekly-heading"),
             ["2026-W37", "2026-W38"]
         );
-        assert_eq!(text(&html, ".knf-board tbody th"), ["KGHM"]);
+        assert_eq!(text(&html, ".knf-history tbody th"), ["KGHM"]);
         assert_eq!(
             text(&html, ".knf-board tbody .weekly-total"),
             if newest_empty {
@@ -727,7 +747,7 @@ fn history_chart_fills_the_container_at_a_compact_height() {
     let svgs: Vec<_> = html.select(&Selector::parse("svg").unwrap()).collect();
     assert_eq!(svgs.len(), 1);
     assert_eq!(svgs[0].value().attr("width"), Some("100%"));
-    assert_eq!(svgs[0].value().attr("height"), Some("520"));
+    assert_eq!(svgs[0].value().attr("height"), Some("740"));
     assert!(svgs[0].value().attr("viewBox").is_none());
     assert!(!include_str!("page.css").contains("max-width: 1200px"));
     assert!(text(&html, ".source-note, footer, .legend, .missing").is_empty());
@@ -885,7 +905,10 @@ fn knf_board_has_multiple_companies_and_keeps_missing_observations_blank() {
         as_of(),
     );
     let html = ParsedHtml::parse_document(&render_shorts(&board, as_of()));
-    assert_eq!(text(&html, ".knf-board tbody th"), ["KGHM", "PGE", "PKOBP"]);
+    assert_eq!(
+        text(&html, ".knf-history tbody th"),
+        ["KGHM", "PGE", "PKOBP"]
+    );
     assert_eq!(
         text(&html, ".knf-board thead .weekly-heading"),
         ["2026-W37", "2026-W38"]
@@ -944,6 +967,7 @@ fn knf_points_follow_weekly_changes_in_both_the_ranking_and_board() {
     for (code, observations) in [
         ("KRUK", ["2.34", "2.30", "2.81", "2.75"]),
         ("ALLEGRO", ["0.76", "0.66", "0.66", "0.66"]),
+        ("PGE", ["0", "0.6", "0.6", "0.6"]),
     ] {
         for (index, (at, total)) in [
             "2026-11-06T10:00:00Z",
@@ -955,12 +979,17 @@ fn knf_points_follow_weekly_changes_in_both_the_ranking_and_board() {
         .zip(observations)
         .enumerate()
         {
+            let positions = if total == "0" {
+                json!([])
+            } else {
+                json!([{"holder":"Holder", "net_short_position_percent":total, "position_date":"2026-11-05", "modify_date":"2026-11-06"}])
+            };
             write_json(
                 root,
                 &format!("{code}/{index}/shorts.json"),
                 &json!({
                     "code":code, "isin":format!("fixture-{code}"), "fetched_at":at,
-                    "positions":[{"holder":"Holder", "net_short_position_percent":total, "position_date":"2026-11-05", "modify_date":"2026-11-06"}]
+                    "positions":positions
                 }),
             );
         }
@@ -974,7 +1003,11 @@ fn knf_points_follow_weekly_changes_in_both_the_ranking_and_board() {
     );
     let index = ArchiveIndex::read(root).unwrap();
     let date = NaiveDate::from_ymd_opt(2026, 11, 11).unwrap();
-    let board = crate::weekly_shorts::board(&index, &["KRUK".into(), "ALLEGRO".into()], date);
+    let board = crate::weekly_shorts::board(
+        &index,
+        &["KRUK".into(), "ALLEGRO".into(), "PGE".into()],
+        date,
+    );
     let ranking = rank_directory(root, date).unwrap();
     for row in &board.rows {
         let company = scorecard::load(&index, &row.code, date).unwrap().unwrap();
@@ -1000,7 +1033,10 @@ fn knf_points_follow_weekly_changes_in_both_the_ranking_and_board() {
         text(&html, "tr[data-code=KRUK] .weekly-total"),
         ["2.34", "2.75"]
     );
-    assert_eq!(text(&html, "tr[data-code=ALLEGRO] .sentiment-point"), ["1"]);
+    assert_eq!(
+        text(&html, "tr[data-code=ALLEGRO] .sentiment-point"),
+        ["+1"]
+    );
     assert_eq!(
         text(&html, "tr[data-code=ALLEGRO] .weekly-total"),
         ["0.76", "0.66"]
@@ -1018,9 +1054,9 @@ fn knf_points_follow_weekly_changes_in_both_the_ranking_and_board() {
         "procentach",
         "poprzedniego tygodnia",
         "Spadek sumy daje +1",
-        "Tydzień ISO",
-        "Bieżący tydzień jest niepełny",
-        "Puste pole oznacza brak zapisu",
+        "Delta w p.p.",
+        "Bieżący tydzień jest w toku",
+        "bazowej 0%",
     ] {
         assert!(explanation.contains(fragment), "{fragment}");
     }
@@ -1031,7 +1067,20 @@ fn knf_points_follow_weekly_changes_in_both_the_ranking_and_board() {
         )
         .is_empty()
     );
-    assert_eq!(text(&html, ".knf-board thead th").len(), 4);
+    assert_eq!(text(&html, ".knf-comparison thead th").len(), 6);
+    assert_eq!(text(&html, "tr[data-code=KRUK] .knf-delta"), ["+0,41 p.p."]);
+    assert_eq!(text(&html, "tr[data-code=KRUK] .knf-relative"), ["+17,52%"]);
+    assert_eq!(
+        text(&html, "tr[data-code=ALLEGRO] .knf-delta"),
+        ["−0,10 p.p."]
+    );
+    assert_eq!(
+        text(&html, "tr[data-code=ALLEGRO] .knf-relative"),
+        ["−13,16%"]
+    );
+    assert_eq!(text(&html, "tr[data-code=PGE] .knf-delta"), ["+0,60 p.p."]);
+    assert_eq!(text(&html, "tr[data-code=PGE] .knf-relative"), ["—"]);
+    assert_eq!(text(&html, "tr[data-code=PGE] .sentiment-point"), ["−1"]);
 }
 
 #[test]
@@ -1045,7 +1094,8 @@ fn missing_comparison_does_not_become_a_zero_point_on_the_knf_board() {
         }),
     );
     let html = ParsedHtml::parse_document(&board_page(directory.path()));
-    assert_eq!(text(&html, ".sentiment-point"), [""]);
+    assert_eq!(text(&html, ".sentiment-point"), ["—"]);
+    assert_eq!(text(&html, ".knf-delta, .knf-relative"), ["—", "—"]);
     assert!(text(&html, ".sentiment-change").is_empty());
     assert!(text(&html, ".reading-value").is_empty());
     assert_eq!(text(&html, ".weekly-total"), ["0"]);
@@ -1136,7 +1186,7 @@ fn history_has_interaction_controls_and_keeps_missing_scores_out_of_the_chart() 
         .select(&Selector::parse(".score-bar[data-score='1']").unwrap())
         .next()
         .unwrap();
-    assert_eq!(one_point.value().attr("height"), Some("6.00"));
+    assert_eq!(one_point.value().attr("height"), Some("15.00"));
     assert_eq!(text(&html, ".score-chart [data-score]").len(), 3);
     assert!(text(&html, ".score-chart [data-date='2026-09-11']").is_empty());
     assert_eq!(text(&html, ".view-guide").len(), 1);
