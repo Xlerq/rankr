@@ -7,8 +7,8 @@
 \newcommand{\FieldName}{Inżynieria i analiza danych}
 \newcommand{\StudyYear}{3}
 \newcommand{\ThesisYear}{2026}
-\newcommand{\ThesisTitle}{Aplikacja analizująca makroekonomicznie wybrane rynki finansowe – narzędzie do monitorowania i prognozowania trendów na podstawie kluczowych wskaźników makroekonomicznych}
-\newcommand{\ThesisTitleEnglish}{Application for macroeconomic analysis of selected financial markets – a tool for monitoring and forecasting trends based on key macroeconomic indicators}
+\newcommand{\ThesisTitle}{Aplikacja webowa do punktowej oceny i monitorowania spółek z indeksu WIG20}
+\newcommand{\ThesisTitleEnglish}{A Web Application for Scoring and Monitoring WIG20 Companies}
 
 \usepackage[left=3cm, right=2.5cm, top=2.5cm, bottom=2.5cm, headsep=1.2cm]{geometry}
 \linespread{1.3}
@@ -181,7 +181,7 @@
 
 Porównanie spółek giełdowych wymaga połączenia informacji o ich finansach, cenach akcji i zachowaniu inwestorów. Dane te pochodzą z różnych źródeł i zmieniają się w różnym czasie. Celem pracy jest przygotowanie aplikacji webowej \textit{rankr}, która zbiera te informacje i porządkuje spółki Giełdy Papierów Wartościowych w Warszawie (GPW) według ustalonych reguł punktowych.
 
-Projekt obejmuje koszyk 20 spółek zapisany w mapie WIG20 dołączonej do programu. Działają pobieranie i lokalny zapis danych, trzy rodziny punktacji oraz strona z rankingiem. Wynik ma służyć porównaniu względnego potencjału wzrostu w horyzoncie 3--12 miesięcy; przydatność tej interpretacji wymaga osobnej oceny. Zakres pracy nie obejmuje wykonywania transakcji ani integracji z brokerem.
+Projekt obejmuje koszyk 20 spółek zapisany w mapie WIG20 dołączonej do programu. Aplikacja pobiera dane, zapisuje je lokalnie i przedstawia wyniki trzech rodzin punktacji. Ranking służy do porównania spółek według przyjętych kryteriów. Horyzont 3--12 miesięcy wyznacza ramy planowanej oceny związku punktacji z późniejszymi zwrotami. Analiza makroekonomiczna jest opcjonalnym rozszerzeniem projektu.
 
 % TODO(thesis): Complete the introduction after the evaluation and final scope are settled.
 
@@ -378,11 +378,11 @@ Aplikacja powstała w języku Rust i składa się z jednego pakietu o nazwie \te
 
 Importer i serwer działają w jednym procesie. Alternatywą byłoby uruchamianie osobnego programu zbierającego dane i osobnej usługi prezentującej wyniki. Wspólny program upraszcza lokalne uruchomienie oraz przekazywanie danych między jego częściami. Konsekwencją jest oczekiwanie na zakończenie odświeżania przed udostępnieniem strony.
 
-Serwer to część aplikacji odpowiadająca na żądania przeglądarki. W projekcie tę rolę pełni Axum, biblioteka obsługująca żądania HTTP i kierująca je do odpowiednich funkcji \cite{axum}. HTTP jest protokołem wymiany żądań i odpowiedzi między przeglądarką a serwerem. Przeglądarka otrzymuje gotowy dokument HTML opisujący zawartość tabeli.
+Serwer to część aplikacji odpowiadająca na żądania przeglądarki. W projekcie tę rolę pełni Axum, biblioteka obsługująca żądania HTTP i kierująca je do odpowiednich funkcji \cite{axum}. HTTP jest protokołem wymiany żądań i odpowiedzi między przeglądarką a serwerem. Przeglądarka otrzymuje gotowe dokumenty HTML dla poszczególnych widoków.
 
 \section{Przepływ danych}
 
-Przebieg działania przedstawiono na rysunku~\ref{fig:pipeline}. Najpierw program sprawdza lokalne pliki i pobiera potrzebne aktualizacje. Dopiero po tej części uruchamia serwer pod lokalnym adresem. Wejście na stronę uruchamia obliczenie rankingu na podstawie zapisanych danych.
+Przebieg działania przedstawiono na rysunku~\ref{fig:pipeline}. Najpierw program sprawdza lokalne pliki i pobiera potrzebne aktualizacje. Następnie oblicza i zapisuje ranking dostępnych spółek oraz uruchamia serwer pod lokalnym adresem. Wejście na stronę główną ponownie oblicza ranking na podstawie lokalnych danych.
 
 \begin{figure}[htbp]
 \centering
@@ -390,6 +390,8 @@ Przebieg działania przedstawiono na rysunku~\ref{fig:pipeline}. Najpierw progra
 \fbox{Lista spółek i sprawdzenie lokalnych danych} \\
 $\downarrow$ \\
 \fbox{Pobranie, odczyt i zapis aktualizacji} \\
+$\downarrow$ \\
+\fbox{Obliczenie i zapis rankingu przy starcie} \\
 $\downarrow$ \\
 \fbox{Uruchomienie lokalnego serwera} \\
 $\downarrow$ \\
@@ -407,33 +409,34 @@ Do obsługi operacji sieciowych wykorzystano Tokio. Jest to środowisko wykonuj�
 
 \section{Lokalny zapis danych}
 
-Dane są przechowywane w katalogu \path{data/collected}, liczonym względem miejsca uruchomienia programu. Zastosowano JSON, czyli tekstowy format zapisujący między innymi nazwane pola, liczby i listy. Biblioteka Serde JSON pozwala odczytywać takie dokumenty do struktur Rust i zapisywać struktury ponownie do plików \cite{serdejson}. Ułatwia to porównanie odpowiedzi dostawcy z wynikiem jej przetwarzania.
+Program zapisuje dane domyślnie w \path{~/.local/share/rankr}, niezależnie od katalogu uruchomienia. Jeśli środowisko wskazuje katalog danych użytkownika przez \path{XDG_DATA_HOME}, program używa jego podkatalogu \texttt{rankr}. Zmienna \path{RANKR_DATA_DIR} pozwala wskazać archiwum ścieżką bezwzględną. Zastosowano JSON, czyli tekstowy format zapisujący między innymi nazwane pola, liczby i listy. Biblioteka Serde JSON pozwala odczytywać takie dokumenty do struktur Rust i zapisywać struktury ponownie do plików \cite{serdejson}. Ułatwia to porównanie odpowiedzi dostawcy z wynikiem jej przetwarzania.
 
 Przykładowy układ katalogów ma postać:
 \begin{verbatim}
-data/collected/
+rankr/
   YYYY-MM-DD_KGHM_fundamentals/
     raw.json
     fundamentals.json
   YYYY-MM-DD_KGHM_history/
     raw.json
     history.json
-  YYYY-MM-DD_KGHM_shorts/
+  YYYY-MM-DD_shorts/
     raw.json
-    shorts.json
+    KGHM/
+      shorts.json
 \end{verbatim}
 
-Plik \texttt{raw.json} przechowuje treść odpowiedzi oraz informacje o jej źródle i pobraniu. Fundamenty i dane KNF są archiwizowane przed interpretacją odpowiedzi; błąd odczytu pozostawia również opis problemu. Dla cen zapisywana jest surowa odpowiedź z pierwszego importu oraz odpowiedzi odrzucone podczas odświeżania.
+Plik \texttt{raw.json} przechowuje treść odpowiedzi oraz informacje o jej źródle i pobraniu. Dla fundamentów zapisuje się odpowiedzi zawierające nowe dane oraz odpowiedzi odrzucone przez parser. Każdą stronę rejestru KNF archiwizuje się raz, a przetworzone dane zapisuje się osobno dla każdej spółki. Dla cen zapisywana jest surowa odpowiedź z pierwszego importu oraz odpowiedzi odrzucone podczas odświeżania.
 
-Alternatywą dla osobnych plików jest lokalna baza SQLite, która przechowuje tabele i indeksy w jednym pliku i nie wymaga osobnego serwera \cite{sqlite}. JSON pozwala jednak bezpośrednio przeglądać zapisane obserwacje i korzystać z istniejących struktur programu. Kosztem tego rozwiązania jest przeszukiwanie katalogów przy każdym obliczeniu rankingu. Aplikacja nie wymaga obecnie połączenia z bazą danych.
+Alternatywą dla osobnych plików jest lokalna baza SQLite, która przechowuje tabele i indeksy w jednym pliku i nie wymaga osobnego serwera \cite{sqlite}. JSON pozwala bezpośrednio przeglądać zapisane obserwacje i korzystać z istniejących struktur programu. Po pobraniu danych serwer jednokrotnie przeszukuje archiwum i indeksuje ścieżki do plików. Przy obliczaniu rankingu otwiera pliki z indeksu, a karta spółki korzysta z tej samej punktacji i czyta dane wybranego emitenta.
 
 \section{Zasady aktualizacji i obsługa błędów}
 
-Fundamenty i pozycje krótkie są sprawdzane osobno dla każdej spółki. Jeżeli istnieje odpowiedni plik w katalogu oznaczonym bieżącym dniem UTC, ponowne pobranie zostaje pominięte. W innym przypadku powstaje kolejna obserwacja, nawet jeżeli treść raportu nie zmieniła się od poprzedniego dnia. Historię cen odświeża się według czasu ostatniego pełnego pobrania.
+Fundamenty sprawdza się raz dziennie według daty UTC. Nowa obserwacja powstaje po zmianie raportu, a dla niezmienionego raportu zapisywana jest tylko data sprawdzenia. Rejestr KNF jest pobierany przy każdym uruchomieniu, aby uwzględnić zmiany opublikowane w trakcie dnia. Historię cen odświeża się według czasu ostatniego pełnego pobrania.
 
 Kolejne obserwacje fundamentów i KNF pozostają oddzielnymi plikami. Nowa seria cen zastępuje atomowo dotychczasowy plik historii po sprawdzeniu, czy zawiera wszystkie wcześniej zapisane poprawne sesje. Oznacza to, że nieudana próba zapisu nie powinna pozostawić częściowo zapisanej historii.
 
-Błąd jednej spółki jest wypisywany w terminalu, po czym program przechodzi do pozostałych pobrań. Wcześniejsze poprawne dane pozostają dostępne. Serwer uruchamia się po zakończeniu całej próby odświeżania, również gdy część pobrań się nie powiodła. Stanowi to kompromis między dostępnością strony a aktualnością danych; reguły braków i świeżości wyniku opisano w rozdziale~\ref{chap:scoring}.
+Przy błędach przejściowych, takich jak przekroczenie czasu oczekiwania lub odpowiedź HTTP 503, program może ponowić żądanie dwukrotnie. Gdy próby się wyczerpią, zapisuje informację w terminalu i przechodzi do pozostałych pobrań. Wcześniejsze poprawne dane pozostają dostępne. Serwer uruchamia się po zakończeniu całej próby odświeżania, również gdy część pobrań się nie powiodła. Reguły braków i świeżości wyniku opisano w rozdziale~\ref{chap:scoring}.
 
 \section{Podział odpowiedzialności i prezentacja}
 
@@ -451,12 +454,14 @@ Część & Odpowiedzialność & Przykładowy moduł \\
 Pobieranie & Sprawdzenie aktualności i żądania do źródeł & \texttt{data\_refresh} \\
 Odczyt i zapis & Interpretacja odpowiedzi oraz pliki lokalne & \texttt{parser}, \texttt{storage} \\
 Punktacja & Wyniki rodzin i połączenie ich w ranking & \texttt{ranking} \\
-Prezentacja & Odpowiedź dla przeglądarki i tabela HTML & \texttt{page} \\
+Prezentacja & Widoki HTML i wykresy SVG & \texttt{page}, \texttt{charts} \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-Strona pokazuje kod spółki, sektor, trzy wyniki rodzin i ich sumę. Pusta komórka oznacza brak wyniku, a liczba zero pozostaje widoczna jako \texttt{0}. Serwer sam przygotowuje HTML i prosty arkusz stylów określający wygląd tabeli. Przeglądarka odpowiada za wyświetlenie tabeli, a obliczenia odbywają się na serwerze.
+Strona główna pokazuje tabelę z kodem spółki, sektorem, trzema ocenami i ich sumą. Pusta komórka oznacza brak wyniku, a liczba zero pozostaje widoczna jako \texttt{0}. Wiersz prowadzi do karty spółki, na której są punkty i dane użyte do ich obliczenia. Widok sezonowości pokazuje przebieg cen w bieżącym miesiącu i ścieżki średnie z lat wcześniejszych. Widok historii punktów zestawia świece cenowe z zapisanymi ocenami na wspólnej osi czasu. Tablica KNF porównuje tygodniowe sumy ujawnionych pozycji krótkich dla wszystkich spółek.
+
+Serwer generuje dokumenty HTML i wykresy wektorowe w formacie SVG. Kod JavaScript w przeglądarce obsługuje podgląd wartości po wskazaniu punktu w sezonowości oraz podgląd, przesuwanie i powiększanie wykresu historii. Punktacja jest liczona w Rust na serwerze.
 
 % TODO(thesis): Revisit the architecture after the final interface and persistence scope are settled.
 
@@ -548,7 +553,7 @@ Trend porównuje ostatnie zamknięcie ze SMA200, czyli średnią arytmetyczną 2
 
 \section{Sygnał z rejestru KNF}
 
-Ranking porównuje ostatnie zapisane odczyty tego samego ISIN z bieżącego i bezpośrednio poprzedniego tygodnia ISO według UTC. Wzrost sumy ujawnionych pozycji daje $-1$, spadek $+1$, a niezmieniona suma zero. Dwie puste listy również dają zero. Brak odczytu w jednym z tych tygodni oznacza \texttt{null}.
+Ranking porównuje ostatni odczyt od początku bieżącego tygodnia ISO z ostatnim odczytem bezpośrednio poprzedniego tygodnia tego samego instrumentu. Tydzień zaczyna się w poniedziałek, a do jego wyznaczenia służy data pobrania rejestru według UTC. Wzrost sumy ujawnionych pozycji daje $-1$, spadek $+1$, a niezmieniona suma zero. Poprawny odczyt z pustą listą pozycji ma sumę zero. Przy braku odczytu w którymkolwiek z dwóch tygodni wynik sentymentu przyjmuje wartość \texttt{null}.
 
 % TODO(thesis): Add one worked example using two archived KNF observations.
 
@@ -566,7 +571,7 @@ gdzie $F$ oznacza wynik fundamentalny, $T$ techniczny, a $N$ sygnał z KNF. Wagi
 
 \section{Uruchomienie}
 
-Instalacja z katalogu repozytorium i uruchomienie programu mają postać:
+Instalacja wymaga Rust w wersji co najmniej 1.89. Polecenia instalacji z katalogu repozytorium i uruchomienia programu mają postać:
 \begin{verbatim}
 cargo install --path importer --locked
 rankr
@@ -603,7 +608,7 @@ Program korzysta ze stałej mapy spółek. Widok historii banku odtwarza fundame
 
 \section{Ocena przydatności rankingu}
 
-Sprawdzenie kodu nie rozstrzyga, czy wyżej ocenione spółki osiągają później lepsze zwroty. Aplikacja zapisuje ranking przy uruchomieniu, dzięki czemu zachowany wynik można porównać z późniejszymi zwrotami.
+Ocena przydatności rankingu wymaga porównania zapisanych punktów z późniejszymi zwrotami. Przy każdym uruchomieniu, po próbie odświeżenia danych, program zapisuje dostępne wiersze rankingu wraz z datą UTC, czasem obliczenia, wersją punktacji i wynikami poszczególnych rodzin. Kolejne uruchomienia zachowują osobne zapisy. Wykres wybiera ostatni zapis z danego dnia dla spółki i rysuje słupek, gdy zapis zawiera wynik końcowy. Zachowany wynik można następnie porównać ze zmianą ceny w ustalonym okresie.
 
 % TODO(thesis): Define the observation period, return calculation, benchmark and treatment of tied scores.
 % TODO(thesis): Add actual evaluation results with sample size and data coverage; do not infer 6-12 month performance from a shorter observation.
@@ -738,7 +743,7 @@ Autorzy biblioteki rust\_decimal.
 \textbf{Słowa kluczowe:} GPW, WIG20, scoring, ranking, Rust, dane finansowe
 \\
 
-Praca opisuje lokalną aplikację webową \textit{rankr} w języku Rust do punktowego porównywania spółek z mapy WIG20 projektu. Program pobiera dane finansowe GPW / Notoria, dzienne ceny Yahoo Finance i ujawnione pozycje krótkie KNF. Zapisuje dane lokalnie, oblicza trzy rodziny punktów i przedstawia ich sumę w tabeli HTML obsługiwanej przez Axum. Opis obejmuje źródła, architekturę, reguły punktacji i ograniczenia. Ocena związku rankingu z późniejszymi zwrotami pozostaje do wykonania.
+Praca opisuje lokalną aplikację webową \textit{rankr} w języku Rust do punktowego porównywania spółek z mapy WIG20 projektu. Program pobiera dane finansowe GPW / Notoria, dzienne ceny Yahoo Finance i ujawnione pozycje krótkie KNF. Zapisuje dane oraz kolejne rankingi lokalnie. Interfejs obejmuje tabelę rankingu, kartę spółki, wykres sezonowości, wykres cen i zapisanych punktów oraz tygodniową tablicę KNF. Serwer generuje widoki, a JavaScript obsługuje interakcję z wykresami. Opis obejmuje źródła danych, architekturę, reguły punktacji i ograniczenia. Ocena związku rankingu z późniejszymi zwrotami pozostaje do wykonania.
 
 \vfill
 \noindent\rule{\textwidth}{2pt}
@@ -756,7 +761,7 @@ Praca opisuje lokalną aplikację webową \textit{rankr} w języku Rust do punkt
 \textbf{Key words:} Warsaw Stock Exchange, WIG20, scoring, ranking, Rust, financial data
 \\
 
-This thesis describes \textit{rankr}, a local web application written in Rust for scoring companies listed in the project's WIG20 map. The program collects GPW / Notoria financial data, Yahoo Finance daily prices and disclosed KNF net short positions. It stores data locally, calculates three score families and displays their sum in an HTML table served by Axum. The thesis outlines data sources, architecture, scoring rules and limitations. The relationship between the ranking and subsequent returns remains to be evaluated.
+This thesis describes \textit{rankr}, a local web application written in Rust for scoring companies in the project's WIG20 basket. The program collects GPW / Notoria financial data, Yahoo Finance daily prices and disclosed net short positions from the Polish Financial Supervision Authority (KNF). It stores both the source data and ranking snapshots locally. The interface includes a ranking table, a company scorecard, a seasonality chart, a combined price and score history chart, and a weekly KNF overview. The server renders the views, while JavaScript handles chart interactions. The thesis presents the data sources, architecture, scoring rules and limitations. The relationship between rankings and subsequent returns remains to be evaluated.
 
 \vfill
 \clearpage

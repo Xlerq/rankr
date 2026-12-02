@@ -7,13 +7,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use anyhow::Context;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::Deserialize;
 
 use crate::{
-    archive::find_files,
-    bank_fundamentals::{BankPoints, BankReports},
-    fundamental_points_table::gics_map,
+    archive::{self, SkippedFile},
+    bank_fundamentals::BankReports,
+    history::{GicsEntry, gics_map},
     ranking::combine_scores,
 };
 
@@ -33,7 +34,9 @@ pub(crate) struct CompanyFiles {
 
 pub(crate) struct ArchiveIndex {
     companies: BTreeMap<String, CompanyFiles>,
-    banks: BankReports,
+    pub banks: BankReports,
+    pub classifications: &'static BTreeMap<String, GicsEntry>,
+    pub skipped: Vec<SkippedFile>,
 }
 
 #[derive(Deserialize)]
@@ -48,50 +51,79 @@ struct Identity {
 }
 
 impl ArchiveIndex {
+    #[cfg(test)]
     pub fn read(directory: &Path) -> io::Result<Self> {
+        let (mut index, rankings) = Self::scan(directory)?;
+        index.load_scores(rankings);
+        Ok(index)
+    }
+
+    pub fn scan(directory: &Path) -> io::Result<(Self, Vec<PathBuf>)> {
         let classifications = gics_map().map_err(io::Error::other)?;
         let mut index = Self {
             companies: BTreeMap::new(),
-            banks: BankReports::load(directory, &classifications).map_err(io::Error::other)?,
+            banks: BankReports::load(directory, classifications).map_err(io::Error::other)?,
+            classifications,
+            skipped: Vec::new(),
         };
-        for name in ["fundamentals.json", "history.json", "shorts.json"] {
-            let mut paths = find_files(directory, name, &mut Vec::new())?;
-            paths.sort();
-            for path in paths {
-                // Modern archives encode the company in the directory name.
-                // Older, timestamp-only archives are identified once at startup.
-                let code = named_code(&path).or_else(|| {
-                    let identity: Identity = read_json(&path).ok()?;
-                    identity
-                        .code
-                        .or_else(|| identity.instrument.map(|instrument| instrument.code))
-                });
-                let Some(code) = code else { continue };
-                let company = index.companies.entry(code).or_default();
-                match name {
-                    "fundamentals.json" => company.fundamentals.push(path),
-                    "history.json" => company.histories.push(path),
-                    _ => company.shorts.push(path),
+        let mut rankings = Vec::new();
+        for path in archive::files(directory, &mut index.skipped)? {
+            let name = match path.file_name().and_then(|name| name.to_str()) {
+                Some("ranking.json") => {
+                    rankings.push(path);
+                    continue;
                 }
+                Some(name @ ("fundamentals.json" | "history.json" | "shorts.json")) => name,
+                _ => continue,
+            };
+            let code = match named_code(&path) {
+                Some(code) => code,
+                None => match read_json::<Identity>(&path) {
+                    Ok(identity) => match identity
+                        .code
+                        .or_else(|| identity.instrument.map(|i| i.code))
+                    {
+                        Some(code) if !code.trim().is_empty() => code,
+                        _ => {
+                            index.skipped.push(SkippedFile {
+                                reason: "missing company code".into(),
+                                source_file: path,
+                            });
+                            continue;
+                        }
+                    },
+                    Err(error) => {
+                        index.skipped.push(SkippedFile {
+                            reason: format!(
+                                "invalid {} JSON: {error:#}",
+                                name.trim_end_matches(".json")
+                            ),
+                            source_file: path,
+                        });
+                        continue;
+                    }
+                },
+            };
+            let company = index.companies.entry(code).or_default();
+            match name {
+                "fundamentals.json" => company.fundamentals.push(path),
+                "history.json" => company.histories.push(path),
+                _ => company.shorts.push(path),
             }
         }
-        index.read_scores(directory)?;
-        Ok(index)
+        Ok((index, rankings))
     }
 
     pub fn company(&self, code: &str) -> Option<&CompanyFiles> {
         self.companies.get(code)
     }
 
-    pub fn bank_score(&self, code: &str, as_of: NaiveDate) -> Option<BankPoints> {
-        self.banks.scores(as_of).remove(code)
+    pub fn companies(&self) -> impl Iterator<Item = (&String, &CompanyFiles)> {
+        self.companies.iter()
     }
 
-    pub fn bank_reports(&self) -> &BankReports {
-        &self.banks
-    }
-
-    fn read_scores(&mut self, directory: &Path) -> io::Result<()> {
+    pub fn load_scores(&mut self, mut paths: Vec<PathBuf>) {
+        paths.sort();
         #[derive(Deserialize)]
         struct Row {
             code: String,
@@ -106,15 +138,16 @@ impl ArchiveIndex {
             scoring_version: Option<String>,
             rows: Vec<Row>,
         }
-        let mut paths = find_files(directory, "ranking.json", &mut Vec::new())?;
-        paths.sort();
         let mut daily = BTreeMap::<(String, NaiveDate), (DateTime<Utc>, Option<i8>)>::new();
         let mut bank_scores = BTreeMap::new();
         for path in paths {
             let snapshot: Snapshot = match read_json(&path) {
                 Ok(snapshot) => snapshot,
                 Err(error) => {
-                    eprintln!("{}: {error}", path.display());
+                    self.skipped.push(SkippedFile {
+                        source_file: path,
+                        reason: format!("invalid ranking JSON: {error:#}"),
+                    });
                     continue;
                 }
             };
@@ -157,25 +190,34 @@ impl ArchiveIndex {
                 .scores
                 .push(SavedScore { date, score });
         }
-        Ok(())
     }
 }
 
 fn named_code(path: &Path) -> Option<String> {
-    let name = path.parent()?.file_name()?.to_str()?;
+    let parent = path.parent()?;
+    let name = parent.file_name()?.to_str()?;
+    let kind = path.file_stem()?.to_str()?;
+    if kind == "shorts"
+        && let Some(batch) = parent
+            .parent()
+            .and_then(Path::file_name)
+            .and_then(|name| name.to_str())
+        && let Some((date, suffix)) = batch.split_once('_')
+        && (suffix == "shorts" || suffix.starts_with("shorts_"))
+        && NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok()
+    {
+        return Some(name.to_owned());
+    }
     let (date, rest) = name.split_once('_')?;
     NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?;
-    let (code, kind) = rest.split_once('_')?;
-    if code.is_empty()
-        || !["fundamentals", "history", "shorts"]
-            .iter()
-            .any(|prefix| kind.starts_with(prefix))
-    {
+    let (code, archive_kind) = rest.split_once('_')?;
+    if code.is_empty() || archive_kind.split('_').next()? != kind {
         return None;
     }
     Some(code.to_owned())
 }
 
 pub(crate) fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> anyhow::Result<T> {
-    Ok(serde_json::from_reader(BufReader::new(File::open(path)?))?)
+    let file = File::open(path).context("opening archive file")?;
+    serde_json::from_reader(BufReader::new(file)).context("decoding JSON")
 }

@@ -2,33 +2,19 @@
 
 use std::collections::BTreeMap;
 
+use anyhow::{Context, Result, ensure};
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use scraper::Html;
 use serde::Deserialize;
-use thiserror::Error;
 
 use crate::model::{RawDocument, ShortPosition, Source};
-
-#[derive(Debug, Error)]
-pub enum ShortsError {
-    #[error("HTTP {0}; response does not contain a successful KNF page")]
-    HttpStatus(u16),
-    #[error("expected a KNF short-position response")]
-    InvalidSource,
-    #[error("raw document is missing the company code or ISIN")]
-    MissingInstrument,
-    #[error("invalid KNF JSON: {0}")]
-    Json(#[from] serde_json::Error),
-    #[error("invalid KNF response: {0}")]
-    InvalidResponse(&'static str),
-}
 
 #[derive(Debug)]
 pub struct ShortsPage {
     pub total: usize,
     pub records_count: usize,
-    pub positions: Vec<ShortPosition>,
+    pub positions: BTreeMap<String, Vec<ShortPosition>>,
 }
 
 #[derive(Deserialize)]
@@ -53,36 +39,26 @@ struct Record {
 }
 
 /// Parse one page, retaining its row count for pagination before deduplication.
-pub fn parse_page(raw: &RawDocument) -> Result<ShortsPage, ShortsError> {
-    if !(200..300).contains(&raw.http_status) {
-        return Err(ShortsError::HttpStatus(raw.http_status));
-    }
-    if raw.source != Source::KnfShorts {
-        return Err(ShortsError::InvalidSource);
-    }
-    let instrument = raw
-        .instrument
-        .as_ref()
-        .filter(|company| !company.code.trim().is_empty() && !company.isin.trim().is_empty())
-        .ok_or(ShortsError::MissingInstrument)?;
-    let response: Response = serde_json::from_str(&raw.body)?;
-    if response.status != "success" {
-        return Err(ShortsError::InvalidResponse("status is not success"));
-    }
-    if response.records.len() > response.total
-        || (response.total > 0 && response.records.is_empty())
-    {
-        return Err(ShortsError::InvalidResponse(
-            "inconsistent total and records",
-        ));
-    }
-
+pub fn parse_page(raw: &RawDocument) -> Result<ShortsPage> {
+    ensure!(
+        (200..300).contains(&raw.http_status),
+        "HTTP {}; response does not contain a successful KNF page",
+        raw.http_status
+    );
+    ensure!(
+        raw.source == Source::KnfShorts,
+        "expected a KNF short-position response"
+    );
+    let response: Response = serde_json::from_str(&raw.body).context("invalid KNF JSON")?;
+    ensure!(response.status == "success", "KNF status is not success");
     let records_count = response.records.len();
-    let mut positions = Vec::new();
+    ensure!(
+        records_count <= response.total && (response.total == 0 || records_count > 0),
+        "inconsistent KNF total and records"
+    );
+
+    let mut positions = BTreeMap::<String, Vec<ShortPosition>>::new();
     for record in response.records {
-        if record.isin.trim() != instrument.isin {
-            continue;
-        }
         // KNF returns HTML entities such as &amp; in holder names.
         let holder = Html::parse_fragment(&record.holder)
             .root_element()
@@ -91,17 +67,20 @@ pub fn parse_page(raw: &RawDocument) -> Result<ShortsPage, ShortsError> {
             .split_whitespace()
             .collect::<Vec<_>>()
             .join(" ");
-        if holder.is_empty() || record.percent < Decimal::ZERO {
-            return Err(ShortsError::InvalidResponse(
-                "empty holder or negative position",
-            ));
-        }
-        positions.push(ShortPosition {
-            holder,
-            net_short_position_percent: record.percent,
-            position_date: record.position_date,
-            modify_date: record.modify_date,
-        });
+        let isin = record.isin.trim();
+        ensure!(
+            !isin.is_empty() && !holder.is_empty() && record.percent >= Decimal::ZERO,
+            "empty ISIN or holder, or negative KNF position"
+        );
+        positions
+            .entry(isin.to_owned())
+            .or_default()
+            .push(ShortPosition {
+                holder,
+                net_short_position_percent: record.percent,
+                position_date: record.position_date,
+                modify_date: record.modify_date,
+            });
     }
     Ok(ShortsPage {
         total: response.total,

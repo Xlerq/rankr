@@ -64,7 +64,9 @@ pub(crate) fn board(
         .map(|code| {
             let snapshots = index
                 .company(code)
-                .map(|files| crate::ranking::company_shorts(&files.shorts, code))
+                .map(|files| {
+                    crate::ranking::read_shorts_files(&files.shorts, code, &mut Vec::new())
+                })
                 .unwrap_or_default();
             let observations = snapshots
                 .iter()

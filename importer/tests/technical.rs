@@ -1,8 +1,13 @@
 use chrono::{Datelike, NaiveDate};
-use rankr::technical::{CloseCandle, TechnicalError, TechnicalHistory, score};
+use rankr::technical::{CloseCandle, TechnicalError, score};
 use rust_decimal::Decimal;
 
 const HISTORY: &str = include_str!("fixtures/technical_history.json");
+
+#[derive(serde::Deserialize)]
+struct TechnicalHistory {
+    candles: Vec<CloseCandle>,
+}
 
 fn fixture() -> TechnicalHistory {
     let mut history: TechnicalHistory = serde_json::from_str(HISTORY).unwrap();
@@ -30,10 +35,11 @@ fn set_close(history: &mut TechnicalHistory, day: &str, close: &str) {
 }
 
 #[test]
-fn uses_month_ends_raw_close_and_all_available_years() {
+fn uses_all_available_month_ends_and_falls_back_to_raw_close() {
     let mut history = fixture();
     // September: +10% in 2024 and -4% in 2025; average +3%.
-    // Intra-month extremes, July closes and adjusted_close must not participate.
+    // This fixture has no adjusted prices. Intramonth extremes and July closes
+    // do not enter the September returns.
     set_close(&mut history, "2024-09-30", "110");
     set_close(&mut history, "2025-09-30", "192");
     let result = score(&history.candles, date("2026-09-19")).unwrap();
@@ -242,9 +248,6 @@ fn missing_seasonal_month_is_null_instead_of_zero() {
     assert_eq!(result.explanation.r, None);
     assert_eq!(result.explanation.years, 0);
     assert_eq!(result.trend_points, 0);
-    let json = serde_json::to_value(result).unwrap();
-    assert!(json["seasonality_points"].is_null());
-    assert!(json["technical_score"].is_null());
 }
 
 #[test]

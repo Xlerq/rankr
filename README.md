@@ -6,7 +6,7 @@ ranking at `http://127.0.0.1:3000/`.
 
 ## Run
 
-Install from the repository root:
+Install from the repository root with Rust 1.89 or newer:
 
 ```bash
 cargo install --path importer --locked
@@ -18,28 +18,40 @@ Start the program without arguments:
 rankr
 ```
 
-Data lives in `data/collected`, relative to the working directory. Company codes,
-ISINs and Yahoo symbols come from `data/raw/wig20_symbols.csv`, embedded in the
-binary during compilation. No API keys or database are needed.
+The archive lives in `$XDG_DATA_HOME/rankr` or, by default,
+`$HOME/.local/share/rankr`. Set `RANKR_DATA_DIR` to an absolute path to use a
+different archive. You can start `rankr` from any working directory.
+
+If upgrading from a version that used `data/collected`, copy that directory to
+the new archive location before the first launch. For the default location,
+run this from the directory containing the old `data/collected`:
+
+```bash
+mkdir -p "$HOME/.local/share" &&
+mkdir "$HOME/.local/share/rankr" &&
+cp -a data/collected/. "$HOME/.local/share/rankr/"
+```
+
+Company codes, ISINs and Yahoo symbols come from `data/raw/wig20_symbols.csv`,
+embedded in the binary during compilation. No API keys or database are needed.
 
 ## Data refresh
 
-Each launch checks every mapped company separately:
+At startup:
 
-- GPW / Notoria fundamentals: skip a company with today's `fundamentals.json`;
-  otherwise download a new snapshot. This daily check uses the UTC date prefix
-  `YYYY-MM-DD` of the observation directory.
-- KNF short positions: fetch the current register on every launch, sharing each
-  response page across companies. Preserve a new snapshot even when today's
-  archive already exists, as KNF can publish intraday changes. Retry transient
-  HTTP and network errors up to two times per page.
+- GPW / Notoria fundamentals are checked once successfully per UTC day and
+  company. Save a snapshot when the parsed report changes. For an unchanged
+  report, record only the check date.
+- KNF short positions are refreshed on every launch. Archive and parse each
+  register page once, then save an observation per company, including companies
+  with no positions. Retry transient HTTP and network errors up to two times per page.
 - Yahoo price history refreshes the full daily series on the first successful
   fetch of each UTC day. The replacement includes corrections to earlier sessions.
 
 Fundamentals and shorts keep separate dated snapshots. A company's selected
 history file is replaced atomically. A failed write or a response missing a
 previously saved session leaves the old file intact. Archives with several histories use the latest
-`fetched_at`, as the ranking does. Raw history responses are kept for the initial
+`fetched_at`. Raw history responses are kept for the initial
 import and for responses that failed validation.
 
 A failure for one company is printed to stderr and does not stop the other
@@ -53,10 +65,10 @@ score history records only complete results as points.
 ## Ranking history
 
 After refreshing data, each launch calculates and archives a ranking before
-starting the web server. Files are saved under:
+starting the web server. Files are saved relative to the archive:
 
 ```text
-data/collected/rankings/YYYY-MM-DD_HH-MM-SS.nnnnnnnnnZ/ranking.json
+rankings/YYYY-MM-DD_HH-MM-SS.nnnnnnnnnZ/ranking.json
 ```
 
 Each file contains the UTC calculation timestamp (`computed_at`), ranking date
@@ -69,15 +81,16 @@ same day. Reloading the page does not create snapshots. Collection requires
 running the program; there is no background schedule or historical backfill.
 Snapshots use the data available locally after that launch's refresh, including
 older data if some downloads failed. An archive error is printed to stderr and
-does not stop the web server. Keep a backup of `data/collected`, which Git ignores.
+does not stop the web server. Keep a backup of the archive directory.
 
 When changing scoring formulas, thresholds or weights, increment
 `SCORING_VERSION` in `importer/src/ranking.rs` to distinguish stored models.
 
 ## Ranking page
 
-Open `http://127.0.0.1:3000/`. Each request calculates the ranking for today's UTC
-date using `rank_directory`, with columns:
+Open `http://127.0.0.1:3000/`. The server indexes the archive at startup. Each
+request calculates the ranking for today's UTC date from those indexed files.
+The table and company card share the same scoring code. The table shows:
 
 `code`, `gics_sector`, `fundamental_score`, `technical_score`, `sentiment_score`,
 `final_score`.

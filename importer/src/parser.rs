@@ -29,7 +29,6 @@ pub enum ParseError {
 }
 
 /// Turn an archived response into a snapshot without HTTP or storage access.
-/// Both the CLI and future database adapters use this same validation path.
 pub fn parse_document(raw: &RawDocument) -> Result<FundamentalSnapshot, ParseError> {
     if !(200..300).contains(&raw.http_status) {
         return Err(ParseError::HttpStatus(raw.http_status));

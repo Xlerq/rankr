@@ -1,6 +1,9 @@
 //! Bundled GPW/Yahoo identifiers and daily history parsing.
 
-use std::collections::HashSet;
+use std::{
+    collections::{BTreeMap, HashSet},
+    sync::OnceLock,
+};
 
 use chrono::NaiveDate;
 use serde::Deserialize;
@@ -38,16 +41,40 @@ struct SymbolMapping {
     isin: String,
     name: String,
     yahoo_symbol: String,
+    gics_sector_code: Option<u16>,
+    gics_sector: Option<String>,
+    gics_industry_group_code: Option<u16>,
+}
+
+pub(crate) struct GicsEntry {
+    pub gics_sector_code: u16,
+    pub gics_sector: String,
+    gics_industry_group_code: u16,
+}
+
+impl GicsEntry {
+    pub fn is_bank(&self) -> bool {
+        self.gics_industry_group_code == crate::bank_fundamentals::BANKS
+    }
 }
 
 /// Identifiers from the WIG20 map are bundled so they survive `cargo install`.
 pub struct YahooSymbolMap {
     entries: Vec<SymbolMapping>,
+    classifications: BTreeMap<String, GicsEntry>,
 }
 
 impl YahooSymbolMap {
-    pub fn bundled() -> Result<Self, HistoryError> {
-        Self::from_csv(include_str!("../../data/raw/wig20_symbols.csv"))
+    pub fn bundled() -> Result<&'static Self, HistoryError> {
+        static BUNDLED: OnceLock<YahooSymbolMap> = OnceLock::new();
+        if let Some(map) = BUNDLED.get() {
+            return Ok(map);
+        }
+        let map = Self::from_csv(include_str!("../../data/raw/wig20_symbols.csv"))?;
+        if map.classifications.len() != map.entries.len() {
+            return Err(HistoryError::InvalidSymbolMap);
+        }
+        Ok(BUNDLED.get_or_init(|| map))
     }
 
     pub fn from_csv(csv: &str) -> Result<Self, HistoryError> {
@@ -77,7 +104,23 @@ impl YahooSymbolMap {
         {
             return Err(HistoryError::InvalidSymbolMap);
         }
-        Ok(Self { entries })
+        let classifications = entries
+            .iter()
+            .filter_map(|entry| {
+                Some((
+                    entry.gpw_code.clone(),
+                    GicsEntry {
+                        gics_sector_code: entry.gics_sector_code?,
+                        gics_sector: entry.gics_sector.as_ref()?.clone(),
+                        gics_industry_group_code: entry.gics_industry_group_code?,
+                    },
+                ))
+            })
+            .collect();
+        Ok(Self {
+            entries,
+            classifications,
+        })
     }
 
     pub fn instrument(&self, code: &str) -> Result<Instrument, HistoryError> {
@@ -117,6 +160,10 @@ impl YahooSymbolMap {
                 isin: instrument.isin.clone(),
             })
     }
+}
+
+pub(crate) fn gics_map() -> Result<&'static BTreeMap<String, GicsEntry>, HistoryError> {
+    Ok(&YahooSymbolMap::bundled()?.classifications)
 }
 
 pub fn parse_history_document(raw: &RawDocument) -> Result<DailyPriceHistory, HistoryError> {

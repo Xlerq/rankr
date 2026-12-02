@@ -15,11 +15,12 @@ względnego potencjału wzrostu, nie prognozą zwrotu w procentach.
 ## Przepływ danych
 
 `rankr` → lista spółek z `data/raw/wig20_symbols.csv` → pobieranie → surowe
-odpowiedzi `raw.json` i parsowanie → pliki w `data/collected` → obliczenia → tabela HTML.
+odpowiedzi `raw.json` i parsowanie → pliki w lokalnym archiwum → obliczenia → tabela HTML.
 
-Fundamenty są pobierane najwyżej raz dziennie na spółkę, według dnia UTC.
-Rejestr KNF jest pobierany wspólnie przy każdym uruchomieniu i filtrowany lokalnie,
-aby uwzględniać również zmiany opublikowane w ciągu dnia. Historia cen jest
+Fundamenty są sprawdzane raz dziennie na spółkę, według dnia UTC, i zapisywane
+po zmianie raportu. Rejestr KNF jest pobierany przy każdym uruchomieniu. Każda
+strona rejestru jest zapisywana i odczytywana raz, a pozycje są grupowane według
+ISIN. Historia cen jest
 pobierana w całości raz dziennie według UTC, żeby uwzględnić korekty starych sesji.
 Po poprawnym odczycie zastępuje poprzedni plik atomowo.
 Błąd jednej spółki nie zatrzymuje reszty.
@@ -47,7 +48,8 @@ Brak choć jednego historycznego miesiąca do obliczenia sezonowości lub ostatn
 
 ## Fundamental: wskaźniki z jednego raportu
 
-Kwoty uwzględniają `unit_multiplier`; obliczenia używają `Decimal`.
+Obliczenia używają `Decimal`. Mnożnik `unit_multiplier` opisuje jednostkę
+kwot raportu. W ilorazach wspólny mnożnik licznika i mianownika się skraca.
 Zysk netto i kapitał własny dotyczą udziałowców jednostki dominującej.
 
 | Wskaźnik | Wzór | +1 | −1 |
@@ -98,12 +100,12 @@ Mogą się w nich znaleźć korekty wprowadzone po pierwszej publikacji.
 Od IV kwartału 2026 `rankr` przy starcie pobiera brakujące raporty Aliora, Erste,
 mBanku, Pekao i PKO BP z ich stron relacji inwestorskich. Czyta arkusze w Rust,
 a tabele z PDF przez `pdftotext` z pakietu Poppler. Zapisuje po jednym pełnym
-odczycie banku na kwartał wraz z adresami źródeł w `data/collected/bank_reports/`.
+odczycie banku na kwartał wraz z adresami źródeł w podkatalogu `bank_reports/` archiwum.
 Do rankingu odczyt wchodzi od następnego dnia UTC po zapisaniu. Przy braku raportu,
 błędzie odczytu albo braku programu `pdftotext` obowiązuje ostatni pełny zestaw.
 
 Ręczne uzupełnienia i korekty można dodać w pliku
-`data/collected/bank_fundamentals.csv` z tym samym nagłówkiem. Daty mają format
+`bank_fundamentals.csv` w katalogu archiwum z tym samym nagłówkiem. Daty mają format
 `YYYY-MM-DD`, kwoty są w mln PLN, a 25% zapisuje się jako `25`. Do korekty stosuje
 się kolejny wiersz z datą publikacji korekty. Po zapisaniu pliku należy ponownie
 uruchomić program.

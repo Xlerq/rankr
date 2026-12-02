@@ -92,7 +92,7 @@ pub struct SkippedCandle {
     pub reason: SkippedCandleReason,
 }
 
-/// Collected daily history, extended with later sessions without filling gaps.
+/// Daily price history, including source corrections to earlier sessions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DailyPriceHistory {
     pub instrument: Instrument,
@@ -146,5 +146,6 @@ pub struct Fundamentals {
     pub reported_debt_service_ratio: Option<Decimal>,
 
     /// Unrecognized rows retain their original labels and displayed values.
+    #[serde(default)]
     pub extra_fields: BTreeMap<String, String>,
 }

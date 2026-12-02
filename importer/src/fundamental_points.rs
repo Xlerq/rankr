@@ -1,13 +1,11 @@
 //! Fixed fundamental thresholds for the sector templates outside bank scoring.
 
 use rust_decimal::Decimal;
-use serde::Serialize;
 
 use crate::fundamental_ratios::FundamentalRatios;
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct FundamentalPoints {
-    #[serde(flatten)]
     pub ratios: FundamentalRatios,
     pub net_margin_points: Option<i8>,
     pub operating_margin_points: Option<i8>,

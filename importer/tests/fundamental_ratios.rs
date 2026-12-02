@@ -1,8 +1,11 @@
-use rankr::fundamental_ratios::{FundamentalRatioInput, FundamentalRatios, RatioError, calculate};
+use rankr::{
+    fundamental_ratios::{FundamentalRatios, calculate},
+    model::Fundamentals,
+};
 use rust_decimal::Decimal;
-use serde_json::{Value, json};
+use serde_json::Value;
 
-fn fixture() -> FundamentalRatioInput {
+fn fixture() -> Fundamentals {
     let snapshot: Value =
         serde_json::from_str(include_str!("fixtures/fundamental_company.json")).unwrap();
     serde_json::from_value(snapshot["fundamentals"].clone()).unwrap()
@@ -41,9 +44,6 @@ fn missing_inputs_stay_null_and_actual_zero_numerators_stay_zero() {
     assert_eq!(result.equity_ratio, None);
     assert_eq!(result.debt_to_equity, None);
     assert_eq!(result.ocf_to_net_income, None);
-    let json = serde_json::to_value(result).unwrap();
-    assert!(json["net_margin"].is_null());
-    assert_eq!(json["operating_margin"], 0);
 
     let mut input = fixture();
     input.revenue = None;
@@ -88,11 +88,14 @@ fn zero_denominators_yield_null_in_all_five_ratios() {
     input.net_income_parent = Some(Decimal::ZERO);
     let result = calculate(&input).unwrap();
     assert_eq!(
-        serde_json::to_value(result).unwrap(),
-        json!({
-            "net_margin": null, "operating_margin": null, "equity_ratio": null,
-            "debt_to_equity": null, "ocf_to_net_income": null
-        })
+        result,
+        FundamentalRatios {
+            net_margin: None,
+            operating_margin: None,
+            equity_ratio: None,
+            debt_to_equity: None,
+            ocf_to_net_income: None,
+        }
     );
 }
 
@@ -107,11 +110,10 @@ fn ocf_to_net_income_requires_positive_net_income() {
 }
 
 #[test]
-fn multiplying_monetary_amounts_checks_decimal_range() {
+fn does_not_scale_amounts_and_still_checks_actual_arithmetic_overflow() {
     let mut input = fixture();
     input.assets = Some(Decimal::MAX);
-    assert_eq!(calculate(&input), Err(RatioError::Arithmetic));
-    // This value is representable before monetary scaling, so scaling caused the error.
-    input.unit_multiplier = 1;
     assert!(calculate(&input).is_ok());
+    input.long_term_liabilities = Some(Decimal::MAX);
+    assert!(calculate(&input).is_err());
 }

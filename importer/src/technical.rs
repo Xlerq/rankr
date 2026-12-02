@@ -5,23 +5,17 @@ use std::collections::BTreeMap;
 
 use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
-use serde::{Deserialize, Deserializer, Serialize, de};
+use serde::Deserialize;
 use thiserror::Error;
 
 const SMA_SESSIONS: usize = 200;
 const MAX_CANDLE_AGE_DAYS: i64 = 10;
 
-#[derive(Debug, Deserialize)]
-pub struct TechnicalHistory {
-    pub candles: Vec<CloseCandle>,
-}
-
 #[derive(Debug, Clone, Deserialize)]
 pub struct CloseCandle {
     pub date: NaiveDate,
-    #[serde(deserialize_with = "deserialize_close")]
     pub close: Decimal,
-    #[serde(default, deserialize_with = "deserialize_adjusted_close")]
+    #[serde(default)]
     pub adjusted_close: Option<Decimal>,
 }
 
@@ -46,9 +40,8 @@ impl HistoryCandle {
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct TechnicalScore {
-    pub as_of: NaiveDate,
     pub seasonality_points: Option<i8>,
     pub trend_points: i8,
     /// An incomplete sum remains missing when seasonality is unavailable.
@@ -56,7 +49,7 @@ pub struct TechnicalScore {
     pub explanation: TechnicalExplanation,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct TechnicalExplanation {
     pub r: Option<Decimal>,
     pub years: usize,
@@ -145,7 +138,6 @@ pub fn score(candles: &[CloseCandle], as_of: NaiveDate) -> Result<TechnicalScore
     }
 
     Ok(TechnicalScore {
-        as_of,
         seasonality_points,
         trend_points,
         technical_score,
@@ -207,32 +199,4 @@ fn seasonality(
         )
     };
     Ok((mean, years as usize))
-}
-
-fn deserialize_adjusted_close<'de, D>(deserializer: D) -> Result<Option<Decimal>, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    Option::<serde_json::Value>::deserialize(deserializer)?
-        .map(deserialize_close)
-        .transpose()
-        .map_err(de::Error::custom)
-}
-
-fn deserialize_close<'de, D>(deserializer: D) -> Result<Decimal, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    // Accept both importer decimal strings and precise JSON numeric literals.
-    let value = serde_json::Value::deserialize(deserializer)?;
-    let digits = match value {
-        serde_json::Value::String(value) => value,
-        serde_json::Value::Number(value) => value.to_string(),
-        _ => {
-            return Err(de::Error::custom(
-                "close must be a decimal string or number",
-            ));
-        }
-    };
-    Decimal::from_str_exact(&digits).map_err(de::Error::custom)
 }

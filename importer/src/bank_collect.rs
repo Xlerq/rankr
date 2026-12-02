@@ -14,7 +14,7 @@ use tokio::task::JoinSet;
 
 use crate::{
     bank_fundamentals::{BankReport, BankReports, REPORT_ARCHIVE},
-    fundamental_points_table::gics_map,
+    history::gics_map,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -92,7 +92,7 @@ fn pending(reports: &BankReports, bank: Bank, today: NaiveDate) -> Vec<Quarter> 
 }
 
 pub(super) async fn refresh(directory: &Path, today: NaiveDate) -> Result<()> {
-    let reports = BankReports::load(directory, &gics_map()?)?;
+    let reports = BankReports::load(directory, gics_map()?)?;
     let client = crate::http::client()?;
     let mut jobs = JoinSet::new();
     for bank in Bank::ALL {
@@ -245,7 +245,7 @@ mod tests {
         };
         let observed = quarter.end() + Days::new(72);
         let ranking_day = observed.succ_opt().unwrap();
-        let bundled = BankReports::load(root, &classifications).unwrap();
+        let bundled = BankReports::load(root, classifications).unwrap();
         let reports = bundled.scores(ranking_day);
         assert!(pending(&bundled, Bank::Alior, quarter.end()).is_empty());
         assert_eq!(pending(&bundled, Bank::Alior, observed), [quarter]);
@@ -256,7 +256,7 @@ mod tests {
             report.published = observed;
             assert!(save(root, &report).unwrap());
             assert!(!save(root, &report).unwrap());
-            let saved = BankReports::load(root, &classifications).unwrap();
+            let saved = BankReports::load(root, classifications).unwrap();
             assert!(pending(&saved, bank, observed).is_empty());
             assert_eq!(
                 saved.scores(observed)[bank.code()].report.quarter_end,
@@ -280,7 +280,7 @@ mod tests {
         let client = crate::http::client().unwrap();
         let published = "2026-12-02".parse().unwrap();
         let directory = tempfile::tempdir().unwrap();
-        let baseline = BankReports::load(directory.path(), &gics_map().unwrap()).unwrap();
+        let baseline = BankReports::load(directory.path(), gics_map().unwrap()).unwrap();
         let half_year = baseline.scores("2026-10-25".parse().unwrap());
         let third_quarter = baseline.scores(published);
         let mut jobs = JoinSet::new();

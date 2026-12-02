@@ -1,37 +1,49 @@
-//! Load and score just one company's indexed archives, using the existing formulas.
+//! Shared company scoring and the data used to explain it on the scorecard.
 
-use std::path::PathBuf;
+use std::path::Path;
 
-use anyhow::Result;
+use anyhow::{Context, ensure};
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 
 use crate::{
+    archive::{SkippedFile, latest_by_company},
     bank_fundamentals::BankPoints,
     charts::OhlcCandle,
     company_archive::{ArchiveIndex, CompanyCode, CompanyFiles, SavedScore, read_json},
     fundamental_points::{self, FundamentalPoints},
-    fundamental_points_table,
-    fundamental_ratios::{self, FundamentalRatioInput},
-    model::{FundamentalSnapshot, ShortsSnapshot},
+    fundamental_ratios,
+    history::GicsEntry,
+    model::{Fundamentals, ShortsSnapshot},
     ranking::{self, RankingRow},
     sentiment,
     technical::{self, CloseCandle, HistoryCandle, TechnicalScore},
 };
 
 pub(crate) struct CompanyCard {
+    pub scores: CompanyScores,
+    pub candles: Vec<OhlcCandle>,
+    pub currency: String,
+    pub saved_scores: Vec<SavedScore>,
+    pub closes: Vec<CloseCandle>,
+}
+
+pub(crate) struct CompanyScores {
     pub row: RankingRow,
-    pub fundamental: Option<(FundamentalPoints, FundamentalSnapshot)>,
+    pub fundamental: Option<(FundamentalPoints, FundamentalReport)>,
     pub bank: Option<BankPoints>,
     pub is_bank: bool,
     pub technical: Option<TechnicalScore>,
     pub newer_shorts: Option<ShortsSnapshot>,
     pub older_shorts: Option<ShortsSnapshot>,
-    pub candles: Vec<OhlcCandle>,
-    pub currency: String,
-    pub saved_scores: Vec<SavedScore>,
-    pub closes: Vec<CloseCandle>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct FundamentalReport {
+    instrument: CompanyCode,
+    pub fetched_at: DateTime<Utc>,
+    pub fundamentals: Fundamentals,
 }
 
 #[derive(Deserialize)]
@@ -43,82 +55,71 @@ struct History {
     candles: Vec<HistoryCandle>,
 }
 
-pub(crate) fn load(
-    index: &ArchiveIndex,
-    code: &str,
-    as_of: NaiveDate,
-) -> Result<Option<CompanyCard>> {
-    let classifications = fundamental_points_table::gics_map()?;
-    let Some(gics) = classifications.get(code) else {
-        return Ok(None);
-    };
+struct CompanyInputs {
+    fundamental: Option<(FundamentalPoints, FundamentalReport)>,
+    history: Option<History>,
+    technical: Option<TechnicalScore>,
+    closes: Vec<CloseCandle>,
+    shorts: Vec<ShortsSnapshot>,
+}
+
+impl CompanyInputs {
+    fn has_data(&self) -> bool {
+        self.fundamental.is_some() || self.technical.is_some() || !self.shorts.is_empty()
+    }
+
+    fn scores(
+        self,
+        code: &str,
+        gics: &GicsEntry,
+        bank: Option<BankPoints>,
+        as_of: NaiveDate,
+    ) -> CompanyScores {
+        let (newer_shorts, older_shorts) = ranking::shorts_pair(&self.shorts, as_of);
+        let fundamental_score = if gics.is_bank() {
+            bank.as_ref().map(BankPoints::total)
+        } else {
+            self.fundamental
+                .as_ref()
+                .and_then(|(points, _)| points.fundamental_score)
+        };
+        let technical_score = self
+            .technical
+            .as_ref()
+            .and_then(|score| score.technical_score);
+        let sentiment_score = sentiment::score(older_shorts.as_ref(), newer_shorts.as_ref());
+        CompanyScores {
+            row: RankingRow {
+                code: code.to_owned(),
+                gics_sector: gics.gics_sector.clone(),
+                fundamental_score,
+                technical_score,
+                sentiment_score,
+                final_score: ranking::combine_scores(
+                    fundamental_score,
+                    technical_score,
+                    sentiment_score,
+                ),
+            },
+            fundamental: self.fundamental,
+            bank,
+            is_bank: gics.is_bank(),
+            technical: self.technical,
+            newer_shorts,
+            older_shorts,
+        }
+    }
+}
+
+pub(crate) fn load(index: &ArchiveIndex, code: &str, as_of: NaiveDate) -> Option<CompanyCard> {
+    let gics = index.classifications.get(code)?;
     let empty = CompanyFiles::default();
     let files = index.company(code).unwrap_or(&empty);
-    let is_bank = gics.is_bank();
-    let bank = if is_bank {
-        index.bank_score(code, as_of)
-    } else {
-        None
-    };
-    let fundamental = if is_bank {
-        None
-    } else {
-        latest::<FundamentalSnapshot>(
-            &files.fundamentals,
-            |snapshot| snapshot.instrument.code == code,
-            |snapshot| snapshot.fetched_at,
-        )
-        .and_then(|snapshot| {
-            let f = &snapshot.fundamentals;
-            let input = FundamentalRatioInput {
-                unit_multiplier: f.unit_multiplier,
-                revenue: f.revenue,
-                net_income_parent: f.net_income_parent,
-                operating_profit: f.operating_profit,
-                equity_parent: f.equity_parent,
-                assets: f.assets,
-                long_term_liabilities: f.long_term_liabilities,
-                short_term_liabilities: f.short_term_liabilities,
-                operating_cash_flow: f.operating_cash_flow,
-            };
-            let ratios = match fundamental_ratios::calculate(&input) {
-                Ok(ratios) => ratios,
-                Err(error) => {
-                    eprintln!("{code}: {error}");
-                    return None;
-                }
-            };
-            Some((
-                fundamental_points::score(ratios, gics.gics_sector_code),
-                snapshot,
-            ))
-        })
-    };
-    let mut history = latest::<History>(
-        &files.histories,
-        |history| history.instrument.code == code,
-        |history| history.fetched_at,
-    );
-    if let Some(history) = &mut history {
-        history.candles.retain(|candle| !candle.is_placeholder());
-    }
-    let closes: Vec<_> = history
-        .as_ref()
-        .into_iter()
-        .flat_map(|history| &history.candles)
-        .map(|candle| candle.close.clone())
-        .collect();
-    let technical = history
-        .as_ref()
-        .and_then(|_| match technical::score(&closes, as_of) {
-            Ok(score) => Some(score),
-            Err(error) => {
-                eprintln!("{code}: {error}");
-                None
-            }
-        });
+    let mut skipped = Vec::new();
+    let mut inputs = read_inputs(files, code, gics, as_of, &mut skipped);
     // Missing OHLC fields are never fabricated from close-only legacy data.
-    let mut candles: Vec<_> = history
+    let mut candles: Vec<_> = inputs
+        .history
         .as_ref()
         .into_iter()
         .flat_map(|history| &history.candles)
@@ -138,35 +139,20 @@ pub(crate) fn load(
         })
         .collect();
     candles.sort_by_key(|candle| candle.date);
-    let shorts = ranking::company_shorts(&files.shorts, code);
-    let (newer_shorts, older_shorts) = ranking::shorts_pair(&shorts, as_of);
-    let fundamental_score = if is_bank {
-        bank.as_ref().map(BankPoints::total)
-    } else {
-        fundamental
-            .as_ref()
-            .and_then(|(points, _)| points.fundamental_score)
-    };
-    let technical_score = technical.as_ref().and_then(|score| score.technical_score);
-    let sentiment_score = sentiment::score(older_shorts.as_ref(), newer_shorts.as_ref());
-    let row = RankingRow {
-        code: code.to_owned(),
-        gics_sector: gics.gics_sector.clone(),
-        fundamental_score,
-        technical_score,
-        sentiment_score,
-        final_score: ranking::combine_scores(fundamental_score, technical_score, sentiment_score),
-    };
-    Ok(Some(CompanyCard {
-        row,
-        fundamental,
-        bank,
-        is_bank,
-        technical,
-        newer_shorts,
-        older_shorts,
+    let bank = gics
+        .is_bank()
+        .then(|| index.banks.scores(as_of).remove(code))
+        .flatten();
+    let currency = inputs
+        .history
+        .take()
+        .map(|history| history.currency)
+        .unwrap_or_default();
+    let closes = std::mem::take(&mut inputs.closes);
+    Some(CompanyCard {
+        scores: inputs.scores(code, gics, bank, as_of),
         candles,
-        currency: history.map(|history| history.currency).unwrap_or_default(),
+        currency,
         saved_scores: files
             .scores
             .iter()
@@ -174,30 +160,98 @@ pub(crate) fn load(
             .cloned()
             .collect(),
         closes,
-    }))
+    })
 }
 
-fn latest<T: serde::de::DeserializeOwned>(
-    paths: &[PathBuf],
-    matches: impl Fn(&T) -> bool,
-    timestamp: impl Fn(&T) -> DateTime<Utc>,
-) -> Option<T> {
-    let mut selected = None;
-    for path in paths {
-        let candidate: T = match read_json(path) {
-            Ok(candidate) => candidate,
+pub(crate) fn ranking_row(
+    files: &CompanyFiles,
+    code: &str,
+    gics: &GicsEntry,
+    bank: Option<BankPoints>,
+    as_of: NaiveDate,
+    skipped: &mut Vec<SkippedFile>,
+) -> Option<RankingRow> {
+    let inputs = read_inputs(files, code, gics, as_of, skipped);
+    inputs
+        .has_data()
+        .then(|| inputs.scores(code, gics, bank, as_of).row)
+}
+
+fn read_inputs(
+    files: &CompanyFiles,
+    code: &str,
+    gics: &GicsEntry,
+    as_of: NaiveDate,
+    skipped: &mut Vec<SkippedFile>,
+) -> CompanyInputs {
+    let fundamental = latest_by_company(
+        files.fundamentals.iter().cloned(),
+        skipped,
+        |path| {
+            read_company::<FundamentalReport>(path, "fundamentals", code, |report| {
+                &report.instrument.code
+            })
+        },
+        |report| (&report.instrument.code, report.fetched_at),
+    )
+    .remove(code)
+    .and_then(|(source_file, report)| {
+        match fundamental_ratios::calculate(&report.fundamentals) {
+            Ok(ratios) => Some((
+                fundamental_points::score(ratios, gics.gics_sector_code),
+                report,
+            )),
             Err(error) => {
-                eprintln!("{}: {error:#}", path.display());
-                continue;
+                skipped.push(SkippedFile {
+                    source_file,
+                    reason: format!("{code}: {error}"),
+                });
+                None
             }
-        };
-        if matches(&candidate)
-            && selected
-                .as_ref()
-                .is_none_or(|current| timestamp(&candidate) > timestamp(current))
-        {
-            selected = Some(candidate);
         }
+    });
+    let selected = latest_by_company(
+        files.histories.iter().cloned(),
+        skipped,
+        |path| read_company::<History>(path, "history", code, |history| &history.instrument.code),
+        |history| (&history.instrument.code, history.fetched_at),
+    )
+    .remove(code);
+    let mut history = None;
+    let mut closes = Vec::new();
+    let mut technical = None;
+    if let Some((source_file, mut selected)) = selected {
+        selected.candles.retain(|candle| !candle.is_placeholder());
+        closes.extend(selected.candles.iter().map(|candle| candle.close.clone()));
+        match technical::score(&closes, as_of) {
+            Ok(score) => technical = Some(score),
+            Err(error) => skipped.push(SkippedFile {
+                source_file,
+                reason: format!("{code}: {error}"),
+            }),
+        }
+        history = Some(selected);
     }
-    selected
+    let shorts = ranking::read_shorts_files(&files.shorts, code, skipped);
+    CompanyInputs {
+        fundamental,
+        history,
+        technical,
+        closes,
+        shorts,
+    }
+}
+
+fn read_company<T: serde::de::DeserializeOwned>(
+    path: &Path,
+    kind: &str,
+    code: &str,
+    company: impl Fn(&T) -> &str,
+) -> anyhow::Result<T> {
+    let input = read_json(path).with_context(|| format!("invalid {kind} JSON"))?;
+    ensure!(
+        company(&input) == code,
+        "unexpected company code in {kind} file"
+    );
+    Ok(input)
 }

@@ -1,9 +1,6 @@
-//! KNF collection workflow: archive every response before parsing any of its rows.
+//! Fetch, archive and parse each page of the KNF register once.
 
-use std::{
-    collections::BTreeMap,
-    path::{Path, PathBuf},
-};
+use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
 
@@ -24,54 +21,26 @@ pub async fn collect(client: &KnfClient, instruments: &[Instrument], output: &Pa
 async fn collect_with(
     instruments: &[Instrument],
     output: &Path,
-    mut fetch: impl AsyncFnMut(usize) -> Result<RawDocument>,
+    fetch: impl AsyncFnMut(usize) -> Result<RawDocument>,
 ) -> usize {
-    let mut pages: BTreeMap<usize, RawDocument> = BTreeMap::new();
-    let mut failure: Option<String> = None;
-    let mut fetch_cached = async |instrument: &Instrument, offset| {
-        if let Some(error) = &failure {
-            anyhow::bail!("{error}");
-        }
-        let mut raw = match pages.get(&offset) {
-            Some(raw) => raw.clone(),
-            None => match fetch(offset).await {
-                Ok(raw) => {
-                    pages.insert(offset, raw.clone());
-                    raw
-                }
-                Err(error) => {
-                    failure = Some(format!("{error:#}"));
-                    return Err(error);
-                }
-            },
-        };
-        raw.instrument = Some(instrument.clone());
-        Ok(raw)
-    };
-    let mut saved = 0;
-    for instrument in instruments {
-        match collect_company(instrument, output, &mut fetch_cached).await {
-            Ok(path) => {
-                saved += 1;
-                eprintln!("{}: {}", instrument.code, path.display());
-            }
-            Err(error) => eprintln!("{}: {error:#}", instrument.code),
+    match collect_register(instruments, output, fetch).await {
+        Ok(saved) => saved,
+        Err(error) => {
+            eprintln!("KNF: {error:#}");
+            0
         }
     }
-    saved
 }
 
-async fn collect_company(
-    instrument: &Instrument,
+async fn collect_register(
+    instruments: &[Instrument],
     output: &Path,
-    fetch: &mut impl AsyncFnMut(&Instrument, usize) -> Result<RawDocument>,
-) -> Result<PathBuf> {
-    let raw = fetch(instrument, 0)
-        .await
-        .context("fetching KNF register")?;
+    mut fetch: impl AsyncFnMut(usize) -> Result<RawDocument>,
+) -> Result<usize> {
+    let mut raw = fetch(0).await.context("fetching KNF register")?;
+    raw.instrument = None;
     let archived = archive_raw(output, &raw).context("archiving KNF response")?;
-
-    let result: Result<PathBuf> = async {
+    let result: Result<_> = async {
         let first = parse_page(&raw)?;
         let total = first.total;
         let mut offset = first.records_count;
@@ -79,10 +48,10 @@ async fn collect_company(
         let mut fetched_at = raw.fetched_at;
         let mut page_number = 2;
         while offset < total {
-            // Offset counts source rows, not deduplicated holders.
-            let next = fetch(instrument, offset).await?;
-            archived.save_raw_page(page_number, &next)?;
-            let page = parse_page(&next)?;
+            let mut raw = fetch(offset).await?;
+            raw.instrument = None;
+            archived.save_raw_page(page_number, &raw)?;
+            let page = parse_page(&raw)?;
             ensure!(
                 page.total == total,
                 "KNF total changed during pagination; retry collection"
@@ -92,26 +61,39 @@ async fn collect_company(
                 "KNF returned more rows than its total"
             );
             offset += page.records_count;
-            positions.extend(page.positions);
-            fetched_at = fetched_at.max(next.fetched_at);
+            for (isin, mut rows) in page.positions {
+                positions.entry(isin).or_default().append(&mut rows);
+            }
+            fetched_at = fetched_at.max(raw.fetched_at);
             page_number += 1;
         }
-
+        Ok((positions, fetched_at))
+    }
+    .await;
+    let (mut positions, fetched_at) = match result {
+        Ok(data) => data,
+        Err(error) => {
+            archived.save_error(&format!("{error:#}"))?;
+            return Err(error.context(format!("saved response: {}", archived.raw_path().display())));
+        }
+    };
+    let mut saved = 0;
+    for instrument in instruments {
         let snapshot = ShortsSnapshot {
             code: instrument.code.clone(),
             isin: instrument.isin.clone(),
             fetched_at,
-            positions: latest_positions(positions),
+            positions: latest_positions(positions.remove(&instrument.isin).unwrap_or_default()),
         };
-        // Publish only a complete observation. Failure leaves raw pages and error.json.
-        Ok(archived.save_shorts(&snapshot)?)
+        match archived.save_company_shorts(&snapshot) {
+            Ok(path) => {
+                saved += 1;
+                eprintln!("{}: {}", instrument.code, path.display());
+            }
+            Err(error) => eprintln!("{}: {error:#}", instrument.code),
+        }
     }
-    .await;
-
-    if let Err(error) = &result {
-        archived.save_error(&format!("{error:#}"))?;
-    }
-    result.with_context(|| format!("saved response: {}", archived.raw_path().display()))
+    Ok(saved)
 }
 
 #[cfg(test)]
@@ -179,12 +161,19 @@ mod tests {
         })
         .await;
         assert_eq!(saved, 2);
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+        assert_eq!(
+            crate::archive::find_files(root.path(), "raw.json", &mut Vec::new())
+                .unwrap()
+                .len(),
+            1
+        );
         assert_eq!(offsets, [0, 2]);
-        let kghm = root.path().join("2026-10-21_KGHM_shorts");
-        let budimex = root.path().join("2026-10-21_BUDIMEX_shorts");
+        let kghm = root.path().join("2026-10-21_shorts/KGHM");
+        let budimex = root.path().join("2026-10-21_shorts");
         assert!(snapshot(&kghm).positions.is_empty());
-        assert_eq!(snapshot(&budimex).positions.len(), 2);
-        assert_eq!(read_raw(&kghm.join("raw.json")).unwrap().body, page(0));
+        assert_eq!(snapshot(&budimex.join("BUDIMEX")).positions.len(), 2);
+        assert_eq!(read_raw(&budimex.join("raw.json")).unwrap().body, page(0));
         assert_eq!(
             read_raw(&budimex.join("raw_page_2.json")).unwrap().body,
             page(2)
@@ -230,38 +219,38 @@ mod tests {
     async fn invalid_json_is_archived_before_parsing_and_never_published_as_empty() {
         let root = tempfile::tempdir().unwrap();
         let company = budimex();
-        let mut fetch = async |instrument: &Instrument, _| Ok(raw(instrument, "{broken JSON"));
+        let fetch = async |_| Ok(raw(&company, "{broken JSON"));
         assert!(
-            collect_company(&company, root.path(), &mut fetch)
+            collect_register(std::slice::from_ref(&company), root.path(), fetch)
                 .await
                 .is_err()
         );
-        let directory = root.path().join("2026-10-21_BUDIMEX_shorts");
+        let directory = root.path().join("2026-10-21_shorts");
         assert_eq!(
             read_raw(&directory.join("raw.json")).unwrap().body,
             "{broken JSON"
         );
         assert!(directory.join("error.json").exists());
-        assert!(!directory.join("shorts.json").exists());
+        assert!(!directory.join("BUDIMEX/shorts.json").exists());
     }
 
     #[tokio::test]
     async fn archives_pages_before_parsing_and_deduplicates_across_pages() {
         let root = tempfile::tempdir().unwrap();
         let company = budimex();
-        let directory = root.path().join("2026-10-21_BUDIMEX_shorts");
+        let directory = root.path().join("2026-10-21_shorts");
         let mut offsets = Vec::new();
-        let mut fetch = async |instrument: &Instrument, offset| {
+        let fetch = async |offset| {
             offsets.push(offset);
             if offset > 0 {
                 assert_eq!(read_raw(&directory.join("raw.json")).unwrap().body, page(0));
-                assert!(!directory.join("shorts.json").exists());
+                assert!(!directory.join("BUDIMEX/shorts.json").exists());
             }
-            let mut response = raw(instrument, &page(offset));
+            let mut response = raw(&company, &page(offset));
             response.fetched_at += chrono::Duration::seconds(offset as i64);
             Ok(response)
         };
-        collect_company(&company, root.path(), &mut fetch)
+        collect_register(std::slice::from_ref(&company), root.path(), fetch)
             .await
             .unwrap();
         assert_eq!(offsets, [0, 2]);
@@ -269,14 +258,20 @@ mod tests {
             read_raw(&directory.join("raw_page_2.json")).unwrap().body,
             page(2)
         );
-        let snapshot = snapshot(&directory);
+        let snapshot = snapshot(&directory.join("BUDIMEX"));
         assert_eq!(
             snapshot.fetched_at,
             Utc.with_ymd_and_hms(2026, 10, 21, 12, 0, 2).unwrap()
         );
         assert_eq!(
             snapshot.positions,
-            latest_positions(parse_page(&raw(&company, POSITIONS)).unwrap().positions)
+            latest_positions(
+                parse_page(&raw(&company, POSITIONS))
+                    .unwrap()
+                    .positions
+                    .remove(&company.isin)
+                    .unwrap()
+            )
         );
         assert_eq!(snapshot.positions.len(), 2);
     }
@@ -286,8 +281,8 @@ mod tests {
         let company = budimex();
         for failure in ["http", "network", "json", "changed_total", "empty_page"] {
             let root = tempfile::tempdir().unwrap();
-            let mut fetch = async |instrument: &Instrument, offset| {
-                let mut response = raw(instrument, &page(offset));
+            let fetch = async |offset| {
+                let mut response = raw(&company, &page(offset));
                 if offset > 0 {
                     match failure {
                         "http" => response.http_status = 503,
@@ -305,19 +300,19 @@ mod tests {
                 Ok(response)
             };
             assert!(
-                collect_company(&company, root.path(), &mut fetch)
+                collect_register(std::slice::from_ref(&company), root.path(), fetch)
                     .await
                     .is_err(),
                 "{failure}"
             );
-            let directory = root.path().join("2026-10-21_BUDIMEX_shorts");
+            let directory = root.path().join("2026-10-21_shorts");
             assert!(directory.join("raw.json").exists());
             assert_eq!(
                 directory.join("raw_page_2.json").exists(),
                 failure != "network"
             );
             assert!(directory.join("error.json").exists());
-            assert!(!directory.join("shorts.json").exists());
+            assert!(!directory.join("BUDIMEX/shorts.json").exists());
         }
     }
 
@@ -325,19 +320,22 @@ mod tests {
     async fn repeated_collections_preserve_both_snapshots() {
         let root = tempfile::tempdir().unwrap();
         let company = budimex();
-        let mut fetch = async |instrument: &Instrument, _| Ok(raw(instrument, POSITIONS));
-        collect_company(&company, root.path(), &mut fetch)
+        let fetch = async |_| Ok(raw(&company, POSITIONS));
+        collect_register(std::slice::from_ref(&company), root.path(), fetch)
             .await
             .unwrap();
-        let first = root.path().join("2026-10-21_BUDIMEX_shorts");
-        let first_bytes = fs::read(first.join("shorts.json")).unwrap();
-        let mut fetch = async |instrument: &Instrument, _| Ok(raw(instrument, EMPTY));
-        collect_company(&company, root.path(), &mut fetch)
+        let first = root.path().join("2026-10-21_shorts");
+        let first_bytes = fs::read(first.join("BUDIMEX/shorts.json")).unwrap();
+        let fetch = async |_| Ok(raw(&company, EMPTY));
+        collect_register(std::slice::from_ref(&company), root.path(), fetch)
             .await
             .unwrap();
-        let second = root.path().join("2026-10-21_BUDIMEX_shorts_2");
-        assert_eq!(fs::read(first.join("shorts.json")).unwrap(), first_bytes);
-        assert_eq!(snapshot(&first).positions.len(), 2);
+        let second = root.path().join("2026-10-21_shorts_2/BUDIMEX");
+        assert_eq!(
+            fs::read(first.join("BUDIMEX/shorts.json")).unwrap(),
+            first_bytes
+        );
+        assert_eq!(snapshot(&first.join("BUDIMEX")).positions.len(), 2);
         assert!(snapshot(&second).positions.is_empty());
     }
 
@@ -376,13 +374,13 @@ mod tests {
         }
         assert_eq!(requests, 3);
         assert_eq!(
-            snapshot(&root.path().join("2026-11-11_KRUK_shorts")).positions[0]
+            snapshot(&root.path().join("2026-11-11_shorts/KRUK")).positions[0]
                 .net_short_position_percent
                 .to_string(),
             "2.81"
         );
         assert_eq!(
-            snapshot(&root.path().join("2026-11-11_KRUK_shorts_2")).positions[0]
+            snapshot(&root.path().join("2026-11-11_shorts_2/KRUK")).positions[0]
                 .net_short_position_percent
                 .to_string(),
             "2.75"

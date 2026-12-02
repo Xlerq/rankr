@@ -9,6 +9,10 @@ fn fundamentals(code: &str) -> Value {
         serde_json::from_str(include_str!("fixtures/fundamental_company.json")).unwrap();
     input["instrument"]["code"] = json!(code);
     input["instrument"]["isin"] = json!(format!("fixture-{code}"));
+    input["fundamentals"]
+        .as_object_mut()
+        .unwrap()
+        .remove("extra_fields");
     // Two positive margins; all three remaining ratios are neutral.
     input["fundamentals"]["operating_cash_flow"] = json!(100);
     input
@@ -123,11 +127,7 @@ fn older_snapshots_are_silent_but_invalid_files_are_reported() {
         ranking.skipped[0].source_file,
         root.join("KGHM/broken/fundamentals.json")
     );
-    assert!(
-        ranking.skipped[0]
-            .reason
-            .contains("invalid fundamentals JSON")
-    );
+    assert!(ranking.skipped[0].reason.contains("missing company code"));
 }
 
 #[test]

@@ -12,7 +12,7 @@ use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use crate::fundamental_points_table::GicsEntry;
+use crate::history::GicsEntry;
 
 pub(crate) const BANKS: u16 = 4010;
 const REPORTS_FILE: &str = "bank_fundamentals.csv";

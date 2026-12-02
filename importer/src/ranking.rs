@@ -1,22 +1,16 @@
 //! Offline combination of the existing three family scores.
 
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    fs::File,
-    io::{self, BufReader},
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 
 use crate::{
-    archive::{SkippedFile, find_files},
-    bank_fundamentals::BankReports,
-    fundamental_points_table,
+    archive::SkippedFile,
+    company_archive::{ArchiveIndex, read_json},
     model::ShortsSnapshot,
-    sentiment, storage, technical_table,
+    scorecard, sentiment, storage,
 };
 
 /// Increment when scoring formulas, observation periods, thresholds or family weights change.
@@ -47,14 +41,18 @@ pub struct Ranking {
     pub skipped: Vec<SkippedFile>,
 }
 
-struct ArchivedShorts {
-    snapshot: ShortsSnapshot,
-    source_file: PathBuf,
-}
-
 /// Calculate and archive a ranking for the supplied UTC timestamp.
 pub fn archive_snapshot(directory: &Path, computed_at: DateTime<Utc>) -> Result<Option<PathBuf>> {
-    let ranking = rank_directory(directory, computed_at.date_naive())?;
+    let (index, _) = ArchiveIndex::scan(directory)?;
+    archive_index(directory, &index, computed_at)
+}
+
+pub(crate) fn archive_index(
+    directory: &Path,
+    index: &ArchiveIndex,
+    computed_at: DateTime<Utc>,
+) -> Result<Option<PathBuf>> {
+    let ranking = rank_index(index, computed_at.date_naive());
     storage::save_ranking(directory, computed_at, &ranking.rows)
         .context("saving the ranking snapshot")
 }
@@ -62,82 +60,34 @@ pub fn archive_snapshot(directory: &Path, computed_at: DateTime<Utc>) -> Result<
 /// Join family scores by code. Sentiment uses the two ISO weeks ending at as_of;
 /// the technical calculation uses only candles before as_of.
 pub fn rank_directory(directory: &Path, as_of: NaiveDate) -> Result<Ranking> {
-    let classifications = fundamental_points_table::gics_map()?;
-    let reports = BankReports::load(directory, &classifications)?;
-    rank_with_bank_reports(directory, as_of, &reports)
+    let (index, _) = ArchiveIndex::scan(directory)?;
+    Ok(rank_index(&index, as_of))
 }
 
-pub(crate) fn rank_with_bank_reports(
-    directory: &Path,
-    as_of: NaiveDate,
-    reports: &BankReports,
-) -> Result<Ranking> {
-    let fundamentals = fundamental_points_table::build_table(directory)
-        .context("building the fundamental points table")?;
-    let technical = technical_table::rank_directory(directory, as_of)
-        .context("building the technical table")?;
-    let classifications = fundamental_points_table::gics_map()?;
-    let banks = reports.scores(as_of);
-
-    let mut skipped = fundamentals.skipped;
-    skipped.extend(technical.skipped);
-    let shorts = read_shorts(directory, &mut skipped)?;
-    let mut latest_shorts = BTreeMap::new();
-    // read_shorts orders newest first and resolves timestamp ties by lexical path.
-    for archived in &shorts {
-        latest_shorts
-            .entry(archived.snapshot.code.clone())
-            .or_insert(&archived.snapshot);
-    }
-
-    let fundamentals: BTreeMap<_, _> = fundamentals
-        .rows
-        .into_iter()
-        .map(|row| (row.code, row.points.fundamental_score))
-        .collect();
-    let technical: BTreeMap<_, _> = technical
-        .rows
-        .into_iter()
-        .map(|row| (row.code, row.technical_score))
-        .collect();
-    let codes: BTreeSet<_> = fundamentals
-        .keys()
-        .chain(technical.keys())
-        .chain(latest_shorts.keys())
-        .collect();
-
+pub(crate) fn rank_index(index: &ArchiveIndex, as_of: NaiveDate) -> Ranking {
+    let mut banks = index.banks.scores(as_of);
+    let mut skipped = index.skipped.clone();
     let mut rows = Vec::new();
-    for code in codes {
-        let Some(gics) = classifications.get(code) else {
-            skipped.push(SkippedFile {
-                source_file: directory.to_path_buf(),
-                reason: format!("missing GICS mapping for {code}"),
-            });
+    for (code, files) in index.companies() {
+        let Some(gics) = index.classifications.get(code) else {
+            if let Some(source_file) = files
+                .fundamentals
+                .first()
+                .or_else(|| files.histories.first())
+                .or_else(|| files.shorts.first())
+            {
+                skipped.push(SkippedFile {
+                    source_file: source_file.clone(),
+                    reason: format!("missing GICS mapping for {code}"),
+                });
+            }
             continue;
         };
-        let fundamental_score = if gics.is_bank() {
-            banks.get(code).map(|points| points.total())
-        } else {
-            fundamentals.get(code).copied().flatten()
-        };
-        let technical_score = technical.get(code).copied().flatten();
-        let (newer, older) = sentiment::weekly_pair(
-            shorts
-                .iter()
-                .map(|archived| &archived.snapshot)
-                .filter(|snapshot| snapshot.code.as_str() == code.as_str()),
-            as_of,
-        );
-        let sentiment_score = sentiment::score(older, newer);
-        let final_score = combine_scores(fundamental_score, technical_score, sentiment_score);
-        rows.push(RankingRow {
-            code: code.clone(),
-            gics_sector: gics.gics_sector.clone(),
-            fundamental_score,
-            technical_score,
-            sentiment_score,
-            final_score,
-        });
+        if let Some(row) =
+            scorecard::ranking_row(files, code, gics, banks.remove(code), as_of, &mut skipped)
+        {
+            rows.push(row);
+        }
     }
     rows.sort_by(|left, right| {
         right
@@ -146,7 +96,7 @@ pub(crate) fn rank_with_bank_reports(
             .then_with(|| right.provisional_score().cmp(&left.provisional_score()))
             .then_with(|| left.code.cmp(&right.code))
     });
-    Ok(Ranking { rows, skipped })
+    Ranking { rows, skipped }
 }
 
 pub(crate) fn combine_scores(
@@ -166,54 +116,30 @@ pub(crate) fn shorts_pair(
     (newer.cloned(), older.cloned())
 }
 
-/// Newest first, with the same timestamp/path tie rule as the ranking.
-pub(crate) fn company_shorts(files: &[PathBuf], code: &str) -> Vec<ShortsSnapshot> {
-    read_shorts_files(files.to_vec(), &mut Vec::new())
-        .into_iter()
-        .map(|archived| archived.snapshot)
-        .filter(|snapshot| snapshot.code == code)
-        .collect()
-}
-
-fn read_shorts(
-    directory: &Path,
+/// Newest first, resolving equal fetch timestamps by lexical path.
+pub(crate) fn read_shorts_files(
+    files: &[PathBuf],
+    code: &str,
     skipped: &mut Vec<SkippedFile>,
-) -> io::Result<Vec<ArchivedShorts>> {
-    let files = find_files(directory, "shorts.json", skipped)?;
-    Ok(read_shorts_files(files, skipped))
-}
-
-fn read_shorts_files(files: Vec<PathBuf>, skipped: &mut Vec<SkippedFile>) -> Vec<ArchivedShorts> {
+) -> Vec<ShortsSnapshot> {
     let mut snapshots = Vec::new();
-    for source_file in files {
-        match read_snapshot(&source_file) {
-            Ok(snapshot) => snapshots.push(ArchivedShorts {
-                snapshot,
-                source_file,
-            }),
+    for path in files {
+        let parsed = (|| {
+            let snapshot: ShortsSnapshot = read_json(path).context("invalid shorts JSON")?;
+            ensure!(
+                snapshot.code == code && !snapshot.isin.trim().is_empty(),
+                "unexpected company code or missing ISIN in shorts snapshot"
+            );
+            Ok::<_, anyhow::Error>(snapshot)
+        })();
+        match parsed {
+            Ok(snapshot) => snapshots.push(snapshot),
             Err(error) => skipped.push(SkippedFile {
-                source_file,
+                source_file: path.clone(),
                 reason: format!("{error:#}"),
             }),
         }
     }
-    snapshots.sort_by(|left, right| {
-        right
-            .snapshot
-            .fetched_at
-            .cmp(&left.snapshot.fetched_at)
-            .then_with(|| left.source_file.cmp(&right.source_file))
-    });
+    snapshots.sort_by_key(|snapshot| std::cmp::Reverse(snapshot.fetched_at));
     snapshots
-}
-
-fn read_snapshot(path: &Path) -> Result<ShortsSnapshot> {
-    let reader = BufReader::new(File::open(path).context("opening shorts JSON")?);
-    let snapshot: ShortsSnapshot =
-        serde_json::from_reader(reader).context("invalid shorts JSON")?;
-    ensure!(
-        !snapshot.code.trim().is_empty() && !snapshot.isin.trim().is_empty(),
-        "missing company code or ISIN in shorts snapshot"
-    );
-    Ok(snapshot)
 }

@@ -6,7 +6,7 @@ use axum::{
     Router,
     extract::{Path, Query, State},
     http::StatusCode,
-    response::{Html, Redirect},
+    response::Html,
     routing::get,
 };
 use chrono::{Datelike, NaiveDate, Utc};
@@ -15,43 +15,46 @@ use serde::Deserialize;
 
 use crate::{
     company_archive::ArchiveIndex,
-    model::ShortsSnapshot,
-    ranking::{RankingRow, rank_with_bank_reports},
+    ranking::{RankingRow, archive_index, rank_index},
     scorecard::{self, CompanyCard},
 };
 
 #[derive(Clone)]
 struct PageState {
-    directory: PathBuf,
     archives: Arc<ArchiveIndex>,
     company_codes: Arc<Vec<String>>,
 }
 
-fn router(directory: PathBuf) -> std::io::Result<Router> {
-    let archives = Arc::new(ArchiveIndex::read(&directory)?);
-    let company_codes = Arc::new(
-        crate::fundamental_points_table::gics_map()
-            .map_err(std::io::Error::other)?
-            .into_keys()
-            .collect(),
-    );
-    Ok(Router::new()
+fn router(archives: ArchiveIndex) -> Router {
+    let archives = Arc::new(archives);
+    let company_codes = Arc::new(archives.classifications.keys().cloned().collect());
+    Router::new()
         .route("/", get(index))
         .route("/{code}", get(company))
         .route("/sezonowosc", get(seasonality))
         .route("/historia", get(history))
         .route("/shorty", get(shorts))
-        .route("/{code}/wykres", get(legacy_chart))
-        .route("/{code}/shorty", get(legacy_shorts))
         .with_state(PageState {
-            directory,
             archives,
             company_codes,
-        }))
+        })
 }
 
 pub async fn serve(directory: PathBuf) -> std::io::Result<()> {
-    let app = tokio::task::spawn_blocking(move || router(directory)).await??;
+    let app = tokio::task::spawn_blocking(move || {
+        let (mut archives, mut rankings) = ArchiveIndex::scan(&directory)?;
+        match archive_index(&directory, &archives, Utc::now()) {
+            Ok(Some(path)) => {
+                eprintln!("Ranking saved: {}", path.display());
+                rankings.push(path);
+            }
+            Ok(None) => eprintln!("No ranking data to archive"),
+            Err(error) => eprintln!("Ranking history error: {error:#}"),
+        }
+        archives.load_scores(rankings);
+        Ok::<_, std::io::Error>(router(archives))
+    })
+    .await??;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:3000").await?;
     eprintln!("rankr: http://127.0.0.1:3000/");
     axum::serve(listener, app).await?;
@@ -60,12 +63,9 @@ pub async fn serve(directory: PathBuf) -> std::io::Result<()> {
 
 async fn index(State(state): State<PageState>) -> Result<Html<String>, (StatusCode, &'static str)> {
     let as_of = Utc::now().date_naive();
-    let ranking = tokio::task::spawn_blocking(move || {
-        rank_with_bank_reports(&state.directory, as_of, state.archives.bank_reports())
-    })
-    .await
-    .map_err(server_error)?
-    .map_err(server_error)?;
+    let ranking = tokio::task::spawn_blocking(move || rank_index(&state.archives, as_of))
+        .await
+        .map_err(server_error)?;
     for skipped in &ranking.skipped {
         eprintln!(
             "Skipped {}: {}",
@@ -73,7 +73,7 @@ async fn index(State(state): State<PageState>) -> Result<Html<String>, (StatusCo
             skipped.reason
         );
     }
-    Ok(Html(render(&ranking.rows, as_of)))
+    Ok(Html(render(&ranking.rows)))
 }
 
 async fn company_data(
@@ -83,7 +83,6 @@ async fn company_data(
     let as_of = Utc::now().date_naive();
     let card = tokio::task::spawn_blocking(move || scorecard::load(&state.archives, &code, as_of))
         .await
-        .map_err(server_error)?
         .map_err(server_error)?
         .ok_or((
             StatusCode::NOT_FOUND,
@@ -96,8 +95,8 @@ async fn company(
     State(state): State<PageState>,
     Path(code): Path<String>,
 ) -> Result<Html<String>, (StatusCode, &'static str)> {
-    let (card, as_of) = company_data(state, code).await?;
-    Ok(Html(render_company(&card, as_of)))
+    let (card, _) = company_data(state, code).await?;
+    Ok(Html(render_company(&card)))
 }
 
 #[derive(Deserialize)]
@@ -142,8 +141,8 @@ async fn history(
 ) -> Result<Html<String>, (StatusCode, &'static str)> {
     let code = selected_code(&state, query)?;
     let codes = state.company_codes.clone();
-    let (card, as_of) = company_data(state, code).await?;
-    Ok(Html(render_chart(&card, as_of, &codes)))
+    let (card, _) = company_data(state, code).await?;
+    Ok(Html(render_chart(&card, &codes)))
 }
 
 async fn seasonality(
@@ -170,22 +169,6 @@ async fn shorts(
     Ok(Html(render_shorts(&board, as_of)))
 }
 
-async fn legacy_chart(
-    State(state): State<PageState>,
-    Path(code): Path<String>,
-) -> Result<Redirect, (StatusCode, &'static str)> {
-    let code = selected_code(&state, CompanyQuery { spolka: Some(code) })?;
-    Ok(Redirect::permanent(&format!("/historia?spolka={code}")))
-}
-
-async fn legacy_shorts(
-    State(state): State<PageState>,
-    Path(code): Path<String>,
-) -> Result<Redirect, (StatusCode, &'static str)> {
-    selected_code(&state, CompanyQuery { spolka: Some(code) })?;
-    Ok(Redirect::permanent("/shorty"))
-}
-
 fn server_error(error: impl Display) -> (StatusCode, &'static str) {
     eprintln!("Ranking error: {error}");
     (
@@ -208,7 +191,7 @@ fn document(title: &str, body: &str) -> String {
     )
 }
 
-fn render(rows: &[RankingRow], _as_of: NaiveDate) -> String {
+fn render(rows: &[RankingRow]) -> String {
     let guide = if rows.iter().any(|row| row.sentiment_score.is_none()) {
         r#"<p class="view-guide">Sentyment wymaga odczytów KNF z bieżącego i poprzedniego tygodnia ISO. Gdy brakuje odczytu, wynik wstępny obejmuje fundament i technikę. Pełne wyniki są wyświetlane najpierw.</p>"#
     } else {
@@ -254,13 +237,13 @@ fn render(rows: &[RankingRow], _as_of: NaiveDate) -> String {
     )
 }
 
-fn company_header(card: &CompanyCard, _as_of: NaiveDate, view: &str) -> String {
+fn company_header(card: &CompanyCard) -> String {
     format!(
         r#"<a class="back" href="/">Ranking</a>
-<header class="page-heading company-heading"><div><p class="eyebrow">{view}</p><h1 class="company-name">{}</h1><p class="sector">{}</p></div>
+<header class="page-heading company-heading"><div><p class="eyebrow">Karta wyników</p><h1 class="company-name">{}</h1><p class="sector">{}</p></div>
 </header>"#,
-        escape(&card.row.code),
-        escape(&card.row.gics_sector)
+        escape(&card.scores.row.code),
+        escape(&card.scores.row.gics_sector)
     )
 }
 
@@ -293,7 +276,7 @@ fn view_links(code: &str) -> String {
     )
 }
 
-fn page_heading(title: &str, _as_of: NaiveDate) -> String {
+fn page_heading(title: &str) -> String {
     format!(
         "<a class=\"back\" href=\"/\">Ranking</a><header class=\"page-heading\"><h1>{title}</h1></header>"
     )
@@ -315,46 +298,46 @@ fn company_selector(action: &str, selected: &str, codes: &[String]) -> String {
     html
 }
 
-fn render_company(card: &CompanyCard, as_of: NaiveDate) -> String {
-    let mut body = company_header(card, as_of, "Karta wyników");
-    body.push_str(&view_links(&card.row.code));
+fn render_company(card: &CompanyCard) -> String {
+    let mut body = company_header(card);
+    body.push_str(&view_links(&card.scores.row.code));
     body.push_str(&format!(
         "<div class=\"total\"><span>Wynik</span><div class=\"final-score\">{}</div></div>",
-        score(card.row.final_score, true)
+        score(card.scores.row.final_score, true)
     ));
     body.push_str(&band(
         "01",
         "Fundament",
-        card.row.fundamental_score,
+        card.scores.row.fundamental_score,
         &render_fundamental(card),
         None,
     ));
     body.push_str(&band(
         "02",
         "Technika",
-        card.row.technical_score,
+        card.scores.row.technical_score,
         &render_technical(card),
         None,
     ));
     body.push_str(&band(
         "03",
         "Sentyment",
-        card.row.sentiment_score,
+        card.scores.row.sentiment_score,
         &render_sentiment(card),
         Some((
             "sentiment",
             "Porównuje sumę ujawnionych krótkich pozycji z bieżącego i poprzedniego tygodnia. Spadek sumy daje +1, wzrost daje −1, a brak zmiany daje 0. Data wskazuje moment odczytu rejestru.",
         )),
     ));
-    document(&format!("{} — wyniki", card.row.code), &body)
+    document(&format!("{} — wyniki", card.scores.row.code), &body)
 }
 
-fn render_chart(card: &CompanyCard, as_of: NaiveDate, codes: &[String]) -> String {
-    let mut body = page_heading("Historia punktów", as_of);
-    body.push_str(&global_links("/historia", Some(&card.row.code)));
-    body.push_str(&company_selector("/historia", &card.row.code, codes));
+fn render_chart(card: &CompanyCard, codes: &[String]) -> String {
+    let mut body = page_heading("Historia punktów");
+    body.push_str(&global_links("/historia", Some(&card.scores.row.code)));
+    body.push_str(&company_selector("/historia", &card.scores.row.code, codes));
     body.push_str("<p class=\"view-guide\">Domyślnie widzisz trzy ostatnie miesiące dostępnych danych. Kursor pokazuje cenę i datę sesji. Przeciągnij wykres, aby go przesunąć. Ctrl + kółko myszy zmienia powiększenie.</p>");
-    if card.is_bank {
+    if card.scores.is_bank {
         body.push_str("<p class=\"view-guide\">Dla starszych zapisów fundament banku przeliczono z raportów dostępnych w danym dniu. Technika i sentyment pochodzą z zapisanego rankingu.</p>");
     }
     body.push_str(&crate::charts::render(
@@ -366,7 +349,10 @@ fn render_chart(card: &CompanyCard, as_of: NaiveDate, codes: &[String]) -> Strin
         "<script>{}</script>",
         include_str!("history_chart.js")
     ));
-    document(&format!("{} — historia punktów", card.row.code), &body)
+    document(
+        &format!("{} — historia punktów", card.scores.row.code),
+        &body,
+    )
 }
 
 fn render_seasonality(
@@ -374,25 +360,41 @@ fn render_seasonality(
     as_of: NaiveDate,
     codes: &[String],
 ) -> Result<String, crate::technical::TechnicalError> {
-    let mut body = page_heading("Sezonowość", as_of);
-    body.push_str(&global_links("/sezonowosc", Some(&card.row.code)));
-    body.push_str(&company_selector("/sezonowosc", &card.row.code, codes));
+    let mut body = page_heading("Sezonowość");
+    body.push_str(&global_links("/sezonowosc", Some(&card.scores.row.code)));
+    body.push_str(&company_selector(
+        "/sezonowosc",
+        &card.scores.row.code,
+        codes,
+    ));
     body.push_str("<p class=\"view-guide\">Duża liczba to średni zwrot tego miesiąca w zakończonych latach: od ostatniej sesji poprzedniego miesiąca do ostatniej sesji tego miesiąca, z cen skorygowanych, gdy są dostępne. Linie zaczynają od 0% w pierwszej sesji miesiąca; średnie z 5 i 10 lat pojawiają się tylko przy wystarczającej historii.</p>");
     if card.closes.is_empty() {
         body.push_str("<p class=\"missing\">Brak historii cen.</p>");
     } else {
         let data = crate::seasonality::calculate(&card.closes, as_of)?;
-        body.push_str(&format!("<div class=\"season-summary\"><h2>{} {} · średni zwrot</h2><strong>{}</strong><span>{} lat</span></div>", crate::seasonality::month_name(as_of.month()), as_of.year(), decimal(data.mean, true), data.years));
+        body.push_str(&format!("<div class=\"season-summary\"><h2>{} {} · średni zwrot</h2><strong>{}</strong><span>{}</span></div>", crate::seasonality::month_name(as_of.month()), as_of.year(), decimal(data.mean, true), years_label(data.years)));
         body.push_str(&crate::charts::render_seasonality(&data, as_of.year()));
         body.push_str("<script>");
         body.push_str(include_str!("seasonality_chart.js"));
         body.push_str("</script>");
     }
-    Ok(document(&format!("{} — sezonowość", card.row.code), &body))
+    Ok(document(
+        &format!("{} — sezonowość", card.scores.row.code),
+        &body,
+    ))
+}
+
+fn years_label(years: usize) -> String {
+    let noun = match years {
+        1 => "rok",
+        n if matches!(n % 10, 2..=4) && !matches!(n % 100, 12..=14) => "lata",
+        _ => "lat",
+    };
+    format!("{years} {noun}")
 }
 
 fn render_shorts(board: &crate::weekly_shorts::KnfBoard, as_of: NaiveDate) -> String {
-    let mut body = page_heading("Shorty KNF", as_of);
+    let mut body = page_heading("Shorty KNF");
     body.push_str(&global_links("/shorty", None));
     body.push_str(r#"<section class="knf-guide" aria-label="Jak czytać dane KNF">
 <div><h2>Co oznaczają liczby?</h2><p>To suma ujawnionych pozycji krótkich netto posiadaczy, w procentach wyemitowanego kapitału spółki. Źródło: <a href="https://rss.knf.gov.pl/rss_pub/">rejestr KNF</a>. To publiczne wpisy, a nie wszystkie shorty ani opinie wszystkich inwestorów.</p></div>
@@ -545,21 +547,32 @@ fn card_metric(
 }
 
 fn render_fundamental(card: &CompanyCard) -> String {
-    if card.is_bank {
+    if card.scores.is_bank {
         return card
+            .scores
             .bank
             .as_ref()
             .map(render_bank_fundamental)
             .unwrap_or_default();
     }
-    let Some((p, snapshot)) = &card.fundamental else {
+    let Some((p, snapshot)) = &card.scores.fundamental else {
         return String::new();
     };
     let f = &snapshot.fundamentals;
     let unit = format!("{} × {}", f.currency, f.unit_multiplier);
-    let mut body = String::new();
+    let mut body = format!(
+        "<dl class=\"report-meta\">{}</dl>",
+        [
+            datum("Okres raportu", &f.report_period),
+            datum(
+                "Data odczytu UTC",
+                &snapshot.fetched_at.format("%d.%m.%Y, %H:%M").to_string()
+            ),
+        ]
+        .concat(),
+    );
     // The remaining Financials companies use the equity ratio.
-    if card.row.gics_sector != "Financials" {
+    if card.scores.row.gics_sector != "Financials" {
         body.push_str(&metric(
             (
                 "net_margin",
@@ -602,11 +615,11 @@ fn render_fundamental(card: &CompanyCard) -> String {
         true,
         &unit,
         &[
-            ("Kapitał własny (equity_parent)", f.equity_parent),
+            ("Kapitał własny", f.equity_parent),
             ("Aktywa", f.assets),
         ],
     ));
-    if card.row.gics_sector != "Financials" {
+    if card.scores.row.gics_sector != "Financials" {
         body.push_str(&metric(
             (
                 "debt_to_equity",
@@ -620,7 +633,7 @@ fn render_fundamental(card: &CompanyCard) -> String {
             &[
                 ("Zobowiązania długoterminowe", f.long_term_liabilities),
                 ("Zobowiązania krótkoterminowe", f.short_term_liabilities),
-                ("Kapitał własny (equity_parent)", f.equity_parent),
+                ("Kapitał własny", f.equity_parent),
             ],
         ));
         body.push_str(&metric(
@@ -668,7 +681,20 @@ fn render_bank_fundamental(bank: &crate::bank_fundamentals::BankPoints) -> Strin
     ];
     let percent = |value: Decimal| format!("{}%", card_decimal(Some(value), false));
     let amount = |value: Decimal| format!("{} mln PLN", card_decimal(Some(value), false));
-    let mut body = String::new();
+    let mut body = format!(
+        r#"<dl class="report-meta">{}</dl>"#,
+        [
+            datum(
+                "Koniec kwartału",
+                &report.quarter_end.format("%d.%m.%Y").to_string()
+            ),
+            datum(
+                "Data publikacji",
+                &report.published.format("%d.%m.%Y").to_string()
+            ),
+        ]
+        .concat(),
+    );
     for (index, (heading, metric)) in labels.into_iter().zip(bank.metrics).enumerate() {
         let value = |value| {
             if index == 2 {
@@ -679,10 +705,6 @@ fn render_bank_fundamental(bank: &crate::bank_fundamentals::BankPoints) -> Strin
         };
         let mut details = datum("Wskaźnik", &value(metric.value_pct));
         details.push_str(&datum("Mediana banków", &value(metric.median_pct)));
-        details.push_str(&datum(
-            "Koniec kwartału",
-            &report.quarter_end.format("%d.%m.%Y").to_string(),
-        ));
         match index {
             0 => {
                 details.push_str(&datum(
@@ -724,12 +746,12 @@ fn metric(
             &card_decimal(*value, false),
         ));
     }
-    details.push_str(&datum(heading.0, &card_decimal(ratio, percent)));
+    details.push_str(&datum("Wskaźnik", &card_decimal(ratio, percent)));
     card_metric(heading, points, &details)
 }
 
 fn render_technical(card: &CompanyCard) -> String {
-    let Some(t) = &card.technical else {
+    let Some(t) = &card.scores.technical else {
         return String::new();
     };
     let e = &t.explanation;
@@ -755,6 +777,7 @@ fn render_technical(card: &CompanyCard) -> String {
         Some(t.trend_points),
         &[
             datum("Ostatnie zamknięcie", &card_decimal(e.close, false)),
+            datum("Data ostatniej sesji", &e.last_session.map(|date| date.format("%d.%m.%Y").to_string()).unwrap_or_default()),
             datum("SMA200", &card_decimal(e.sma200, false)),
             datum("Odchylenie d", &card_decimal(e.d, true)),
         ]
@@ -766,12 +789,17 @@ fn render_technical(card: &CompanyCard) -> String {
 fn render_sentiment(card: &CompanyCard) -> String {
     let mut body = String::from("<dl class=\"short-totals\">");
     for (label, snapshot) in [
-        ("Suma bieżącego tygodnia", &card.newer_shorts),
-        ("Suma poprzedniego tygodnia", &card.older_shorts),
+        ("Suma bieżącego tygodnia", &card.scores.newer_shorts),
+        ("Suma poprzedniego tygodnia", &card.scores.older_shorts),
     ] {
         let value = snapshot
             .as_ref()
-            .map(|snapshot| format!("{}%", card_decimal(Some(short_total(snapshot)), false)))
+            .map(|snapshot| {
+                format!(
+                    "{}%",
+                    card_decimal(Some(crate::sentiment::total(snapshot)), false)
+                )
+            })
             .unwrap_or_default();
         body.push_str(&datum(label, &value));
         if let Some(snapshot) = snapshot {
@@ -783,14 +811,6 @@ fn render_sentiment(card: &CompanyCard) -> String {
     }
     body.push_str("</dl>");
     body
-}
-
-fn short_total(snapshot: &ShortsSnapshot) -> Decimal {
-    snapshot
-        .positions
-        .iter()
-        .map(|p| p.net_short_position_percent)
-        .sum()
 }
 
 fn datum(label: &str, value: &str) -> String {
