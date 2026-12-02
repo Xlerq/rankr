@@ -32,6 +32,15 @@ pub struct RankingRow {
     pub final_score: Option<i8>,
 }
 
+impl RankingRow {
+    pub(crate) fn provisional_score(&self) -> Option<i8> {
+        if self.sentiment_score.is_some() {
+            return None;
+        }
+        Some(self.fundamental_score? + self.technical_score?)
+    }
+}
+
 #[derive(Debug)]
 pub struct Ranking {
     pub rows: Vec<RankingRow>,
@@ -134,6 +143,7 @@ pub(crate) fn rank_with_bank_reports(
         right
             .final_score
             .cmp(&left.final_score)
+            .then_with(|| right.provisional_score().cmp(&left.provisional_score()))
             .then_with(|| left.code.cmp(&right.code))
     });
     Ok(Ranking { rows, skipped })

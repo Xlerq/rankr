@@ -37,10 +37,9 @@ const KINDS: [DataKind; 3] = [DataKind::Fundamentals, DataKind::History, DataKin
 
 fn needs_refresh(kind: DataKind, latest: Option<NaiveDate>, today: NaiveDate) -> bool {
     match kind {
-        DataKind::Fundamentals => latest != Some(today),
+        DataKind::Fundamentals | DataKind::History => latest != Some(today),
         // KNF can publish new positions after the first fetch of the UTC day.
         DataKind::Shorts => true,
-        DataKind::History => latest.is_none_or(|date| date < today.pred_opt().unwrap_or(today)),
     }
 }
 
@@ -75,7 +74,7 @@ async fn refresh_market_data(directory: &Path) -> Result<()> {
             let latest = if kind == DataKind::History {
                 histories
                     .get(&instrument.code)
-                    .and_then(|saved| saved.history.candles.iter().map(|candle| candle.date).max())
+                    .and_then(data_collect::SavedHistory::full_fetch_day)
             } else {
                 dates.get(&(instrument.code.clone(), kind)).copied()
             };
@@ -234,10 +233,10 @@ mod tests {
     }
 
     #[test]
-    fn history_refresh_depends_on_last_candle_not_fetch_date() {
+    fn history_refresh_uses_the_day_of_the_last_full_fetch() {
         let today = NaiveDate::from_ymd_opt(2026, 11, 6).unwrap();
         assert!(!needs_refresh(DataKind::History, Some(today), today));
-        assert!(!needs_refresh(
+        assert!(needs_refresh(
             DataKind::History,
             Some(today - Days::new(1)),
             today

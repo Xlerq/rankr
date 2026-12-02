@@ -209,8 +209,21 @@ fn document(title: &str, body: &str) -> String {
 }
 
 fn render(rows: &[RankingRow], _as_of: NaiveDate) -> String {
+    let guide = if rows.iter().any(|row| row.sentiment_score.is_none()) {
+        r#"<p class="view-guide">Sentyment wymaga odczytów KNF z bieżącego i poprzedniego tygodnia ISO. Gdy brakuje odczytu, wynik wstępny obejmuje fundament i technikę. Pełne wyniki są wyświetlane najpierw.</p>"#
+    } else {
+        ""
+    };
     let mut body = String::new();
     for row in rows {
+        let result = if let Some(provisional) = row.provisional_score() {
+            format!(
+                r#"{}<small class="provisional-label">wstępny</small>"#,
+                score(Some(provisional), false)
+            )
+        } else {
+            score(row.final_score, false)
+        };
         body.push_str(&format!(
             r#"<tr><th scope="row"><a class="row-link company-name" href="/{}">{}</a></th>
 <td class="sector">{}</td><td>{}</td><td>{}</td><td>{}</td><td class="final-score">{}</td></tr>"#,
@@ -220,7 +233,7 @@ fn render(rows: &[RankingRow], _as_of: NaiveDate) -> String {
             score(row.fundamental_score, false),
             score(row.technical_score, false),
             score(row.sentiment_score, false),
-            score(row.final_score, false)
+            result
         ));
     }
     if rows.is_empty() {
@@ -233,7 +246,7 @@ fn render(rows: &[RankingRow], _as_of: NaiveDate) -> String {
         &format!(
             r#"
 <header class="page-heading"><h1>Ranking spółek</h1></header>
-{buttons}<div class="table-panel"><table class="ranking"><thead><tr>
+{buttons}{guide}<div class="table-panel"><table class="ranking"><thead><tr>
 <th scope="col">Spółka</th><th scope="col">Sektor</th><th scope="col">Fundament</th><th scope="col">Technika</th><th scope="col">Sentyment</th><th scope="col">Wynik</th>
 </tr></thead><tbody>{body}</tbody></table></div>"#,
             buttons = global_links("", None)

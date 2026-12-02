@@ -72,6 +72,10 @@ pub struct DailyCandle {
     pub volume: Decimal,
 }
 
+pub(crate) fn is_placeholder_candle(ohlc: [Option<Decimal>; 4], volume: Option<Decimal>) -> bool {
+    volume == Some(Decimal::ZERO) && ohlc[0].is_some() && ohlc == [ohlc[0]; 4]
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SkippedCandleReason {
@@ -79,6 +83,7 @@ pub enum SkippedCandleReason {
     InvalidValues,
     InvalidRange,
     UnfinishedSession,
+    NoTrading,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

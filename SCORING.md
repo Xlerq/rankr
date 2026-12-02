@@ -20,7 +20,8 @@ odpowiedzi `raw.json` i parsowanie → pliki w `data/collected` → obliczenia �
 Fundamenty są pobierane najwyżej raz dziennie na spółkę, według dnia UTC.
 Rejestr KNF jest pobierany wspólnie przy każdym uruchomieniu i filtrowany lokalnie,
 aby uwzględniać również zmiany opublikowane w ciągu dnia. Historia cen jest
-pobierana raz w całości, potem uzupełniana o brakujące świece bez duplikatów.
+pobierana w całości raz dziennie według UTC, żeby uwzględnić korekty starych sesji.
+Po poprawnym odczycie zastępuje poprzedni plik atomowo.
 Błąd jednej spółki nie zatrzymuje reszty.
 
 Po odświeżaniu startuje `http://127.0.0.1:3000/`. Wejście na stronę liczy ranking
@@ -131,6 +132,9 @@ wpisów, nie optymizm rynku. Ten sygnał nie obejmuje całego sentymentu inwesto
 
 `final_score = fundamental_score + technical_score + sentiment_score`
 
-Wagi: **1 / 1 / 1**. Brak dowolnej rodziny → wynik **null**, czyli pusta komórka;
-zero pozostaje zerem. Sortowanie: malejąco, `null` na końcu, remis po kodzie.
-Równe wagi nie wyrównują różnych zakresów punktów poszczególnych rodzin.
+Wagi wynoszą **1 / 1 / 1**. Brak dowolnej rodziny daje `final_score = null`;
+zero pozostaje zerem. Przy braku sentymentu tabela pokazuje oznaczony wynik
+wstępny, jeśli można zsumować fundament i technikę. W historii punktów
+wyświetlane są wyłącznie wyniki końcowe. Tabela sortuje malejąco najpierw
+wyniki końcowe, potem wstępne, a na końcu pokazuje pozostałe spółki. Remis
+rozstrzyga kod spółki. Równe wagi nie wyrównują zakresów punktów rodzin.

@@ -31,21 +31,24 @@ Each launch checks every mapped company separately:
   `YYYY-MM-DD` of the observation directory.
 - KNF short positions: fetch the current register on every launch, sharing each
   response page across companies. Preserve a new snapshot even when today's
-  archive already exists: KNF can publish intraday changes.
-- Yahoo price history: download the full daily series once for a company without
-  history. On subsequent launches, request only dates after its last stored
-  candle, up to the current time. Append finished candles to the existing
-  `history.json`, without duplicate dates or another full-series request.
-  No new sessions means no files are written.
+  archive already exists, as KNF can publish intraday changes. Retry transient
+  HTTP and network errors up to two times per page.
+- Yahoo price history refreshes the full daily series on the first successful
+  fetch of each UTC day. The replacement includes corrections to earlier sessions.
 
 Fundamentals and shorts keep separate dated snapshots. A company's selected
-history file grows in place and is replaced atomically, so a failed write leaves
-the old file intact. Existing archives with several histories use the latest
-`fetched_at`, as the ranking does. Raw responses for nonempty history updates
-are kept in dated observation directories.
+history file is replaced atomically. A failed write or a response missing a
+previously saved session leaves the old file intact. Archives with several histories use the latest
+`fetched_at`, as the ranking does. Raw history responses are kept for the initial
+import and for responses that failed validation.
 
 A failure for one company is printed to stderr and does not stop the other
 companies or the page. Axum starts only after the entire refresh finishes.
+
+On a fresh run, the current KNF register supplies the first weekly observation.
+Until there are observations for the current and previous ISO weeks, companies
+with both fundamentals and technicals show a labeled provisional result. The
+score history records only complete results as points.
 
 ## Ranking history
 

@@ -17,7 +17,7 @@ use crate::{
     model::{FundamentalSnapshot, ShortsSnapshot},
     ranking::{self, RankingRow},
     sentiment,
-    technical::{self, CloseCandle, TechnicalScore},
+    technical::{self, CloseCandle, HistoryCandle, TechnicalScore},
 };
 
 pub(crate) struct CompanyCard {
@@ -41,15 +41,6 @@ struct History {
     #[serde(default)]
     currency: String,
     candles: Vec<HistoryCandle>,
-}
-
-#[derive(Deserialize)]
-struct HistoryCandle {
-    #[serde(flatten)]
-    close: CloseCandle,
-    open: Option<Decimal>,
-    high: Option<Decimal>,
-    low: Option<Decimal>,
 }
 
 pub(crate) fn load(
@@ -103,31 +94,29 @@ pub(crate) fn load(
             ))
         })
     };
-    let history = latest::<History>(
+    let mut history = latest::<History>(
         &files.histories,
         |history| history.instrument.code == code,
         |history| history.fetched_at,
     );
-    let technical = history.as_ref().and_then(|history| {
-        let closes: Vec<_> = history
-            .candles
-            .iter()
-            .map(|candle| candle.close.clone())
-            .collect();
-        match technical::score(&closes, as_of) {
-            Ok(score) => Some(score),
-            Err(error) => {
-                eprintln!("{code}: {error}");
-                None
-            }
-        }
-    });
-    let closes = history
+    if let Some(history) = &mut history {
+        history.candles.retain(|candle| !candle.is_placeholder());
+    }
+    let closes: Vec<_> = history
         .as_ref()
         .into_iter()
         .flat_map(|history| &history.candles)
         .map(|candle| candle.close.clone())
         .collect();
+    let technical = history
+        .as_ref()
+        .and_then(|_| match technical::score(&closes, as_of) {
+            Ok(score) => Some(score),
+            Err(error) => {
+                eprintln!("{code}: {error}");
+                None
+            }
+        });
     // Missing OHLC fields are never fabricated from close-only legacy data.
     let mut candles: Vec<_> = history
         .as_ref()

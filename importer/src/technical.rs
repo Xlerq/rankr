@@ -25,6 +25,27 @@ pub struct CloseCandle {
     pub adjusted_close: Option<Decimal>,
 }
 
+/// Older archives can omit OHLC and volume. Only complete flat OHLC with
+/// explicit zero volume is treated as a placeholder.
+#[derive(Deserialize)]
+pub(crate) struct HistoryCandle {
+    #[serde(flatten)]
+    pub close: CloseCandle,
+    pub open: Option<Decimal>,
+    pub high: Option<Decimal>,
+    pub low: Option<Decimal>,
+    volume: Option<Decimal>,
+}
+
+impl HistoryCandle {
+    pub fn is_placeholder(&self) -> bool {
+        crate::model::is_placeholder_candle(
+            [self.open, self.high, self.low, Some(self.close.close)],
+            self.volume,
+        )
+    }
+}
+
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct TechnicalScore {
     pub as_of: NaiveDate,

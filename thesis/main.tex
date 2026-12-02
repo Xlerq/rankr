@@ -350,7 +350,7 @@ Dla każdego dnia notowań zapisywane są cena otwarcia, najwyższa i najniższa
 
 Yahoo Finance dostarcza również skorygowaną cenę zamknięcia, uwzględniającą odpowiednie podziały akcji i wypłaty dywidend \cite{yahoo}. Podział akcji zwiększa ich liczbę przy odpowiednim zmniejszeniu ceny jednostkowej. Zachowanie osobnego pola ceny skorygowanej pozwala korzystać z korekt dostawcy bez samodzielnego odtwarzania tych zdarzeń. Program używa tej ceny do sezonowości, a zwykłego pola zamknięcia do oceny trendu.
 
-Przy pierwszym pobraniu program żąda całej dostępnej historii dziennej spółki. Kolejne uruchomienia pobierają zakres po ostatniej zapisanej świecy i dopisują zakończone sesje. Parser, czyli część programu odczytująca odpowiedź dostawcy, sprawdza zgodność instrumentu oraz poprawność cen. Nieprawidłowe lub nieukończone świece są pomijane z zapisaniem przyczyny, bez uzupełniania ich poprzednią ceną.
+Program pobiera całą dostępną historię dzienną spółki raz dziennie według UTC. Dzięki temu zapis obejmuje także korekty cen z wcześniejszych sesji, które Yahoo Finance wprowadza po podziałach akcji i wypłatach dywidend. Parser, czyli część programu odczytująca odpowiedź dostawcy, sprawdza zgodność instrumentu oraz poprawność cen. Nieprawidłowe lub nieukończone świece są pomijane z zapisaniem przyczyny, bez uzupełniania ich poprzednią ceną.
 
 \section{Dane finansowe}
 
@@ -423,15 +423,15 @@ data/collected/
     shorts.json
 \end{verbatim}
 
-Plik \texttt{raw.json} przechowuje treść odpowiedzi oraz informacje o jej źródle i pobraniu. Fundamenty i dane KNF są archiwizowane przed interpretacją odpowiedzi; błąd odczytu pozostawia również opis problemu. Dla cen zachowywane są odpowiedzi zawierające nowe świece oraz odpowiedzi, których nie udało się poprawnie odczytać. Pusta aktualizacja cen nie tworzy nowych plików.
+Plik \texttt{raw.json} przechowuje treść odpowiedzi oraz informacje o jej źródle i pobraniu. Fundamenty i dane KNF są archiwizowane przed interpretacją odpowiedzi; błąd odczytu pozostawia również opis problemu. Dla cen zapisywana jest surowa odpowiedź z pierwszego importu oraz odpowiedzi odrzucone podczas odświeżania.
 
 Alternatywą dla osobnych plików jest lokalna baza SQLite, która przechowuje tabele i indeksy w jednym pliku i nie wymaga osobnego serwera \cite{sqlite}. JSON pozwala jednak bezpośrednio przeglądać zapisane obserwacje i korzystać z istniejących struktur programu. Kosztem tego rozwiązania jest przeszukiwanie katalogów przy każdym obliczeniu rankingu. Aplikacja nie wymaga obecnie połączenia z bazą danych.
 
 \section{Zasady aktualizacji i obsługa błędów}
 
-Fundamenty i pozycje krótkie są sprawdzane osobno dla każdej spółki. Jeżeli istnieje odpowiedni plik w katalogu oznaczonym bieżącym dniem UTC, ponowne pobranie zostaje pominięte. W innym przypadku powstaje kolejna obserwacja, nawet jeżeli treść raportu nie zmieniła się od poprzedniego dnia. Historia cen jest natomiast sprawdzana przy każdym uruchomieniu i rozszerzana o późniejsze zakończone sesje.
+Fundamenty i pozycje krótkie są sprawdzane osobno dla każdej spółki. Jeżeli istnieje odpowiedni plik w katalogu oznaczonym bieżącym dniem UTC, ponowne pobranie zostaje pominięte. W innym przypadku powstaje kolejna obserwacja, nawet jeżeli treść raportu nie zmieniła się od poprzedniego dnia. Historię cen odświeża się według czasu ostatniego pełnego pobrania.
 
-Kolejne obserwacje fundamentów i KNF pozostają oddzielnymi plikami. Wybrany plik historii cen jest uzupełniany w miejscu, bez ponownego zapisywania całej serii w kolejnym katalogu. Powtórzone daty nie są dopisywane, a zapis kompletnego pliku zastępuje poprzednią wersję atomowo. Oznacza to, że nieudana próba zapisu nie powinna pozostawić częściowo zapisanej historii.
+Kolejne obserwacje fundamentów i KNF pozostają oddzielnymi plikami. Nowa seria cen zastępuje atomowo dotychczasowy plik historii po sprawdzeniu, czy zawiera wszystkie wcześniej zapisane poprawne sesje. Oznacza to, że nieudana próba zapisu nie powinna pozostawić częściowo zapisanej historii.
 
 Błąd jednej spółki jest wypisywany w terminalu, po czym program przechodzi do pozostałych pobrań. Wcześniejsze poprawne dane pozostają dostępne. Serwer uruchamia się po zakończeniu całej próby odświeżania, również gdy część pobrań się nie powiodła. Stanowi to kompromis między dostępnością strony a aktualnością danych; reguły braków i świeżości wyniku opisano w rozdziale~\ref{chap:scoring}.
 
@@ -548,7 +548,7 @@ Trend porównuje ostatnie zamknięcie ze SMA200, czyli średnią arytmetyczną 2
 
 \section{Sygnał z rejestru KNF}
 
-Ranking porównuje najnowszą obserwację spółki z najnowszą obserwacją tego samego ISIN z wcześniejszego dnia UTC. Wzrost sumy ujawnionych pozycji daje $-1$, spadek $+1$, a niezmieniona suma zero. Dwie puste listy również dają zero; brak pary obserwacji oznacza \texttt{null}.
+Ranking porównuje ostatnie zapisane odczyty tego samego ISIN z bieżącego i bezpośrednio poprzedniego tygodnia ISO według UTC. Wzrost sumy ujawnionych pozycji daje $-1$, spadek $+1$, a niezmieniona suma zero. Dwie puste listy również dają zero. Brak odczytu w jednym z tych tygodni oznacza \texttt{null}.
 
 % TODO(thesis): Add one worked example using two archived KNF observations.
 
@@ -558,7 +558,7 @@ Wynik końcowy ma postać
 \begin{equation}
     Q=F+T+N,
 \end{equation}
-gdzie $F$ oznacza wynik fundamentalny, $T$ techniczny, a $N$ sygnał z KNF. Wagi wynoszą 1/1/1, bez normalizacji sumy. Brak dowolnej rodziny daje brak wyniku końcowego; liczby są sortowane malejąco, braki trafiają na koniec, a remisy są porządkowane według kodu spółki.
+gdzie $F$ oznacza wynik fundamentalny, $T$ techniczny, a $N$ sygnał z KNF. Wagi wynoszą 1/1/1, bez normalizacji sumy. Brak dowolnej rodziny daje brak wyniku końcowego. Gdy dostępne są fundament i technika, a brakuje sygnału KNF, tabela pokazuje ich sumę jako wynik wstępny. Wyniki końcowe pojawiają się przed wstępnymi. W obu grupach kolejność jest malejąca, a remisy rozstrzyga kod spółki. Wykres historii pokazuje tylko zapisane wyniki końcowe.
 
 \cleardoublepage
 \chapter{Implementacja}
@@ -577,7 +577,7 @@ Po odświeżeniu danych strona jest dostępna pod adresem \url{http://127.0.0.1:
 
 Parsery sprawdzają metadane i układ odpowiedzi, a moduły obliczeniowe pracują na odczytanych strukturach. Niepoprawny plik jest zgłaszany i pomijany. Do rankingu wybierane są najnowsze dostępne obserwacje według czasu pobrania.
 
-% TODO(thesis): Add selected implementation examples for parsing, incremental history updates and HTML rendering.
+% TODO(thesis): Add selected implementation examples for parsing, daily history refresh and HTML rendering.
 
 \cleardoublepage
 \chapter{Testy i walidacja}

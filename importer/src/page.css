@@ -45,6 +45,7 @@ tbody tr:last-child > * { border-bottom: 0; }
 .score.negative { color: var(--minus); }
 .score.neutral { color: var(--muted); }
 .final-score .score { font-size: 34px; line-height: 1; min-height: 1em; }
+.provisional-label { display: block; margin-top: 5px; color: var(--muted); font-size: 13px; }
 .ranking td:nth-child(n+3), .ranking thead th:nth-child(n+3) { text-align: right; }
 .back { display: inline-block; font-size: 13px; color: var(--muted); margin-top: 20px; }
 .back:hover, .view-links a:hover { color: var(--text); }

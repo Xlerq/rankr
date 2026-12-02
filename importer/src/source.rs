@@ -1,6 +1,6 @@
 //! HTTP access for the three data sources read by the ranking.
 
-use chrono::{DateTime, Days, NaiveDate, Utc};
+use chrono::{DateTime, Utc};
 use reqwest::{Client, RequestBuilder};
 
 use crate::{
@@ -68,29 +68,15 @@ impl YahooClient {
         &self,
         instrument: &Instrument,
         symbol: &str,
-        last_date: Option<NaiveDate>,
         now: DateTime<Utc>,
     ) -> Result<RawDocument, reqwest::Error> {
         let url = format!("{}{symbol}", self.endpoint);
-        let start = last_date
-            .map(|date| {
-                (date + Days::new(1))
-                    .and_hms_opt(0, 0, 0)
-                    .unwrap()
-                    .and_utc()
-                    .timestamp()
-            })
-            .unwrap_or(0);
-        // Explicit bounds preserve daily candles even for the initial full history.
+        // Explicit bounds request the full historical series at daily resolution.
         http::fetch(Source::YahooFinance, Some(instrument), || {
             self.client
                 .get(&url)
-                .query(&[
-                    ("interval", "1d"),
-                    ("events", "div,splits"),
-                    ("includeAdjustedClose", "true"),
-                ])
-                .query(&[("period1", start), ("period2", now.timestamp())])
+                .query(&[("interval", "1d"), ("includeAdjustedClose", "true")])
+                .query(&[("period1", 0), ("period2", now.timestamp())])
         })
         .await
     }
@@ -218,17 +204,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn knf_does_not_retry_an_unavailable_register() {
+    async fn knf_retries_an_unavailable_register() {
         let (url, server) = serve(vec![
             "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 4\r\nConnection: close\r\n\r\nbusy",
+            "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nready",
         ]);
         let client = Client::builder().no_proxy().build().unwrap();
-        let raw = http::fetch(Source::KnfShorts, None, || client.get(&url))
+        let raw = http::fetch(Source::KnfShorts, None, || client.post(&url))
             .await
             .unwrap();
         server.join().unwrap();
-        assert_eq!(raw.http_status, 503);
-        assert_eq!(raw.body, "busy");
+        assert_eq!(raw.http_status, 200);
+        assert_eq!(raw.body, "ready");
     }
 
     #[tokio::test]
@@ -292,7 +279,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn history_requests_only_later_dates_and_appends_without_duplicates() {
+    async fn full_history_replaces_corrected_prices_and_rejects_truncated_responses() {
         use crate::{
             data_collect,
             history::{YahooSymbolMap, parse_history_document},
@@ -320,7 +307,14 @@ mod tests {
             body: body.to_string(),
         };
         let mut initial = parse_history_document(&raw).unwrap();
-        initial.candles.truncate(1);
+        initial.candles.truncate(2);
+        initial.source_url.push_str("&period1=123");
+        initial.candles[0].adjusted_close = Some(initial.candles[0].close);
+        let placeholder = &mut initial.candles[1];
+        placeholder.open = placeholder.close;
+        placeholder.high = placeholder.close;
+        placeholder.low = placeholder.close;
+        placeholder.volume = rust_decimal::Decimal::ZERO;
         initial.fetched_at = Utc.with_ymd_and_hms(2026, 10, 20, 19, 0, 0).unwrap();
         let directory = tempfile::tempdir().unwrap();
         let path = directory
@@ -335,6 +329,7 @@ mod tests {
             endpoint,
         };
         let saved = data_collect::latest_histories(std::slice::from_ref(&path)).remove("KGHM");
+        assert_eq!(saved.as_ref().unwrap().full_fetch_day(), None);
         data_collect::collect_history(&client, &symbols, &instrument, directory.path(), saved, now)
             .await
             .unwrap();
@@ -345,13 +340,7 @@ mod tests {
         ))
         .unwrap();
         let query: std::collections::HashMap<_, _> = requested.query_pairs().collect();
-        assert_eq!(
-            query["period1"],
-            Utc.with_ymd_and_hms(2026, 10, 21, 0, 0, 0)
-                .unwrap()
-                .timestamp()
-                .to_string()
-        );
+        assert_eq!(query["period1"], "0");
         assert_eq!(query["period2"], now.timestamp().to_string());
         assert_eq!(query["interval"], "1d");
         assert!(!query.contains_key("range"));
@@ -365,57 +354,44 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["2026-10-20", "2026-10-21", "2026-10-22"]
         );
-        assert_eq!(saved.candles[0], initial.candles[0]);
-
-        // An empty update must not rewrite history.json or create another raw archive.
-        let observations = std::fs::read_dir(directory.path()).unwrap().count();
-        body["chart"]["result"][0]["timestamp"] = Value::Null;
-        body["chart"]["result"][0]["indicators"] = json!({"quote": [{}]});
-        let (endpoint, server) = serve_yahoo(200, &body.to_string());
-        let client = YahooClient {
-            client: Client::builder().no_proxy().build().unwrap(),
-            endpoint,
-        };
-        let history = data_collect::SavedHistory {
-            path: path.clone(),
-            history: saved,
-        };
-        data_collect::collect_history(
-            &client,
-            &symbols,
-            &instrument,
-            directory.path(),
-            Some(history),
-            now + chrono::Duration::days(1),
-        )
-        .await
-        .unwrap();
-        server.join().unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), saved_bytes);
-        assert_eq!(
-            std::fs::read_dir(directory.path()).unwrap().count(),
-            observations
+        assert_eq!(saved.candles, parse_history_document(&raw).unwrap().candles);
+        assert_ne!(
+            saved.candles[0].adjusted_close,
+            initial.candles[0].adjusted_close
         );
-        // Neither today's nor yesterday's last candle may make an HTTP request.
-        let unreachable = YahooClient {
-            client: Client::builder().no_proxy().build().unwrap(),
-            endpoint: "http://127.0.0.1:0/".into(),
-        };
-        for day in [22, 23] {
-            let history = data_collect::SavedHistory {
-                path: path.clone(),
-                history: serde_json::from_slice(&saved_bytes).unwrap(),
+        let history = data_collect::latest_histories(std::slice::from_ref(&path))
+            .remove("KGHM")
+            .unwrap();
+        assert_eq!(
+            history.full_fetch_day(),
+            Some(saved.fetched_at.date_naive())
+        );
+
+        let mut truncated = body.clone();
+        truncated["chart"]["result"][0]["indicators"]["quote"][0]["close"][1] = Value::Null;
+        body["chart"]["result"][0]["timestamp"] = Value::Null;
+        for (invalid, reason) in [
+            (truncated, "missing previously saved sessions"),
+            (body, "missing daily timestamps"),
+        ] {
+            let (endpoint, server) = serve_yahoo(200, &invalid.to_string());
+            let client = YahooClient {
+                client: Client::builder().no_proxy().build().unwrap(),
+                endpoint,
             };
-            data_collect::collect_history(
-                &unreachable,
+            let saved = data_collect::latest_histories(std::slice::from_ref(&path)).remove("KGHM");
+            let error = data_collect::collect_history(
+                &client,
                 &symbols,
                 &instrument,
                 directory.path(),
-                Some(history),
-                Utc.with_ymd_and_hms(2026, 10, day, 12, 0, 0).unwrap(),
+                saved,
+                now,
             )
             .await
-            .unwrap();
+            .unwrap_err();
+            server.join().unwrap();
+            assert!(format!("{error:#}").contains(reason));
             assert_eq!(std::fs::read(&path).unwrap(), saved_bytes);
         }
     }

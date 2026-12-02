@@ -103,6 +103,26 @@ fn reports_missing_and_invalid_candles_without_filling_or_repairing_them() {
 }
 
 #[test]
+fn skips_flat_zero_volume_candles_but_keeps_flat_trades_and_other_ohlc() {
+    let document = changed(|series| {
+        let quote = &mut series["indicators"]["quote"][0];
+        for field in ["open", "high", "low", "close"] {
+            quote[field][0] = json!(100);
+            quote[field][1] = json!(100);
+        }
+        quote["volume"] = json!([42, 0, 0]);
+    });
+    let history = parse_history_document(&document).unwrap();
+    assert_eq!(history.candles.len(), 2);
+    assert_eq!(history.skipped_candles.len(), 1);
+    assert_eq!(history.skipped_candles[0].date.to_string(), "2024-01-03");
+    assert_eq!(
+        history.skipped_candles[0].reason,
+        SkippedCandleReason::NoTrading
+    );
+}
+
+#[test]
 fn refuses_to_align_different_array_lengths_or_accept_duplicate_dates() {
     for field in ["open", "high", "low", "close", "volume"] {
         let document = changed(|s| {

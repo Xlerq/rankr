@@ -123,5 +123,5 @@ pub fn parse_history_document(raw: &RawDocument) -> Result<DailyPriceHistory, Hi
     if raw.source != Source::YahooFinance {
         return Err(HistoryError::InvalidSource);
     }
-    crate::yahoo::parse_history(raw, false)
+    crate::yahoo::parse_history(raw)
 }

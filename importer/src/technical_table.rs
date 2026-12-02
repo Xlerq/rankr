@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     archive::{SkippedFile, find_files},
-    technical::{CloseCandle, score},
+    technical::{HistoryCandle, score},
 };
 
 #[derive(Debug, Serialize)]
@@ -40,12 +40,11 @@ struct Company {
     code: String,
 }
 
-/// Reuse CloseCandle's precise date/close decoding, ignoring other provider fields.
 #[derive(Deserialize)]
 struct HistoryInput {
     instrument: Company,
     fetched_at: DateTime<Utc>,
-    candles: Vec<CloseCandle>,
+    candles: Vec<HistoryCandle>,
 }
 
 struct SelectedHistory {
@@ -76,19 +75,9 @@ pub fn rank_directory(directory: &Path, as_of: NaiveDate) -> io::Result<Technica
         let code = input.instrument.code.clone();
         let candidate = SelectedHistory { input, source_file };
         if let Some(current) = selected.get_mut(&code) {
-            let discarded = if candidate.input.fetched_at > current.input.fetched_at {
-                std::mem::replace(current, candidate)
-            } else {
-                candidate
-            };
-            skipped.push(SkippedFile {
-                source_file: discarded.source_file,
-                reason: format!(
-                    "duplicate history for {code}; kept {} (fetched_at {})",
-                    current.source_file.display(),
-                    current.input.fetched_at
-                ),
-            });
+            if candidate.input.fetched_at > current.input.fetched_at {
+                *current = candidate;
+            }
         } else {
             selected.insert(code, candidate);
         }
@@ -96,7 +85,14 @@ pub fn rank_directory(directory: &Path, as_of: NaiveDate) -> io::Result<Technica
 
     let mut rows = Vec::new();
     for (code, history) in selected {
-        match score(&history.input.candles, as_of) {
+        let closes: Vec<_> = history
+            .input
+            .candles
+            .into_iter()
+            .filter(|candle| !candle.is_placeholder())
+            .map(|candle| candle.close)
+            .collect();
+        match score(&closes, as_of) {
             Ok(result) => rows.push(TechnicalRow {
                 code,
                 as_of: result.as_of,

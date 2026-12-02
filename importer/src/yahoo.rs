@@ -10,7 +10,10 @@ use serde_json::Number;
 
 use crate::{
     history::{HistoryError, YahooSymbolMap},
-    model::{DailyCandle, DailyPriceHistory, RawDocument, SkippedCandle, SkippedCandleReason},
+    model::{
+        DailyCandle, DailyPriceHistory, RawDocument, SkippedCandle, SkippedCandleReason,
+        is_placeholder_candle,
+    },
 };
 
 #[derive(Deserialize)]
@@ -87,10 +90,7 @@ fn invalid(reason: impl Into<String>) -> HistoryError {
     HistoryError::Yahoo(reason.into())
 }
 
-pub(crate) fn parse_history(
-    raw: &RawDocument,
-    allow_empty: bool,
-) -> Result<DailyPriceHistory, HistoryError> {
+pub(crate) fn parse_history(raw: &RawDocument) -> Result<DailyPriceHistory, HistoryError> {
     if !(200..300).contains(&raw.http_status) {
         return Err(HistoryError::HttpStatus(raw.http_status));
     }
@@ -149,11 +149,7 @@ pub(crate) fn parse_history(
     };
     let timestamps = series.timestamp.as_deref().unwrap_or_default();
     if timestamps.is_empty() {
-        return if allow_empty {
-            Ok(history)
-        } else {
-            Err(invalid("missing daily timestamps"))
-        };
+        return Err(invalid("missing daily timestamps"));
     }
     let [quote] = series.indicators.quote.as_slice() else {
         return Err(invalid("expected exactly one OHLCV series"));
@@ -232,6 +228,10 @@ pub(crate) fn parse_history(
             skip(SkippedCandleReason::InvalidRange);
             continue;
         }
+        if is_placeholder_candle([open, high, low, close].map(Some), Some(volume)) {
+            skip(SkippedCandleReason::NoTrading);
+            continue;
+        }
         candles.push(DailyCandle {
             date,
             open,
@@ -242,7 +242,7 @@ pub(crate) fn parse_history(
             volume,
         });
     }
-    if candles.is_empty() && !allow_empty {
+    if candles.is_empty() {
         return Err(invalid(format!(
             "no complete, finished daily candles ({} omitted rows)",
             skipped_candles.len()

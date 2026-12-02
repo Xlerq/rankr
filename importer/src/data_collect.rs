@@ -1,4 +1,4 @@
-//! Per-company fundamentals and incremental daily history collection.
+//! Per-company fundamentals and daily history collection.
 
 use std::{
     collections::BTreeMap,
@@ -12,7 +12,7 @@ use chrono::{DateTime, Utc};
 
 use crate::{
     history::{YahooSymbolMap, parse_history_document},
-    model::{DailyPriceHistory, Instrument},
+    model::{DailyPriceHistory, Instrument, is_placeholder_candle},
     parser::parse_document,
     source::{GpwClient, YahooClient},
     storage::{archive_raw, replace_history},
@@ -46,6 +46,16 @@ pub async fn collect_fundamentals(
 pub(crate) struct SavedHistory {
     pub path: PathBuf,
     pub history: DailyPriceHistory,
+}
+
+impl SavedHistory {
+    pub fn full_fetch_day(&self) -> Option<chrono::NaiveDate> {
+        // Older versions also stored a fetch date for incremental responses.
+        let url = reqwest::Url::parse(&self.history.source_url).ok()?;
+        url.query_pairs()
+            .any(|(key, value)| key == "period1" && value == "0")
+            .then(|| self.history.fetched_at.date_naive())
+    }
 }
 
 pub(crate) fn latest_histories(files: &[PathBuf]) -> BTreeMap<String, SavedHistory> {
@@ -83,7 +93,15 @@ pub(crate) fn latest_histories(files: &[PathBuf]) -> BTreeMap<String, SavedHisto
 
 fn read_history(path: &Path) -> Result<DailyPriceHistory> {
     let reader = BufReader::new(File::open(path)?);
-    Ok(serde_json::from_reader(reader)?)
+    let mut history: DailyPriceHistory = serde_json::from_reader(reader)?;
+    // Compare coverage using actual sessions from legacy archives.
+    history.candles.retain(|candle| {
+        !is_placeholder_candle(
+            [candle.open, candle.high, candle.low, candle.close].map(Some),
+            Some(candle.volume),
+        )
+    });
+    Ok(history)
 }
 
 pub(crate) async fn collect_history(
@@ -95,9 +113,6 @@ pub(crate) async fn collect_history(
     now: DateTime<Utc>,
 ) -> Result<()> {
     let symbol = symbols.symbol_for(instrument)?;
-    let last_date = saved
-        .as_ref()
-        .and_then(|saved| saved.history.candles.iter().map(|candle| candle.date).max());
     if let Some(saved) = &saved {
         ensure!(
             saved.history.instrument.isin == instrument.isin && saved.history.symbol == symbol,
@@ -106,73 +121,40 @@ pub(crate) async fn collect_history(
             instrument.isin
         );
     }
-    // A candle from today or yesterday is fresh enough; no HTTP request is needed.
-    let yesterday = now.date_naive().pred_opt().unwrap_or(now.date_naive());
-    if last_date.is_some_and(|date| date >= yesterday) {
-        eprintln!("{}: no new sessions", instrument.code);
-        return Ok(());
-    }
-    let raw = client
-        .fetch_history(instrument, symbol, last_date, now)
-        .await?;
-    let parsed = if saved.is_some() {
-        crate::yahoo::parse_history(&raw, true)
-    } else {
-        parse_history_document(&raw)
-    };
-    let mut history = match parsed {
+
+    let raw = client.fetch_history(instrument, symbol, now).await?;
+    let parsed = parse_history_document(&raw)
+        .map_err(anyhow::Error::new)
+        .and_then(|history| {
+            if let Some(saved) = &saved {
+                ensure!(
+                    saved.history.candles.iter().all(|candle| history
+                        .candles
+                        .binary_search_by_key(&candle.date, |new| new.date)
+                        .is_ok()),
+                    "full Yahoo response is missing previously saved sessions"
+                );
+            }
+            Ok(history)
+        });
+    let history = match parsed {
         Ok(history) => history,
         Err(error) => {
             let archived = archive_raw(output, &raw)?;
             archived.save_error(&error.to_string())?;
-            return Err(anyhow::Error::new(error)
-                .context(format!("saved response: {}", archived.raw_path().display())));
+            return Err(error.context(format!("saved response: {}", archived.raw_path().display())));
         }
     };
-    // Providers may repeat the last session at a range boundary; keep stored prices.
-    history
-        .candles
-        .retain(|candle| last_date.is_none_or(|last| candle.date > last));
-    let added = history.candles.len();
-    if added == 0 {
-        eprintln!("{}: no new sessions", instrument.code);
-        return Ok(());
-    }
-    let path = saved.as_ref().map(|saved| saved.path.clone());
-    if let Some(mut saved) = saved {
-        saved.history.candles.extend(history.candles);
-        saved
-            .history
-            .skipped_candles
-            .extend(history.skipped_candles);
-        saved.history.fetched_at = history.fetched_at;
-        saved.history.source_url = history.source_url;
-        history = saved.history;
-    }
-    history.candles.sort_by_key(|candle| candle.date);
-    history.candles.dedup_by_key(|candle| candle.date);
-    history.skipped_candles.retain(|skipped| {
-        history
-            .candles
-            .binary_search_by_key(&skipped.date, |candle| candle.date)
-            .is_err()
-    });
-    history.skipped_candles.sort_by_key(|candle| candle.date);
-    history.skipped_candles.dedup_by_key(|candle| candle.date);
-
-    // Nothing is written for an empty update. A nonempty update retains its raw
-    // response and atomically replaces the same history.json instead of copying it.
-    let archived = archive_raw(output, &raw)?;
-    let path = match path {
-        Some(path) => {
-            replace_history(&path, &history)?;
-            path
-        }
-        None => archived.save_history(&history)?,
+    let path = if let Some(saved) = saved {
+        replace_history(&saved.path, &history)?;
+        saved.path
+    } else {
+        archive_raw(output, &raw)?.save_history(&history)?
     };
     eprintln!(
-        "{}: added {added} daily candles -> {}",
+        "{}: refreshed {} daily candles -> {}",
         instrument.code,
+        history.candles.len(),
         path.display()
     );
     Ok(())

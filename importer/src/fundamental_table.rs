@@ -83,19 +83,9 @@ pub fn build_table(directory: &Path) -> io::Result<FundamentalTable> {
         let code = input.instrument.code.clone();
         let candidate = SelectedSnapshot { input, source_file };
         if let Some(current) = selected.get_mut(&code) {
-            let discarded = if candidate.input.fetched_at > current.input.fetched_at {
-                std::mem::replace(current, candidate)
-            } else {
-                candidate
-            };
-            skipped.push(SkippedFile {
-                source_file: discarded.source_file,
-                reason: format!(
-                    "duplicate snapshot for {code}; kept {} (fetched_at {})",
-                    current.source_file.display(),
-                    current.input.fetched_at
-                ),
-            });
+            if candidate.input.fetched_at > current.input.fetched_at {
+                *current = candidate;
+            }
         } else {
             selected.insert(code, candidate);
         }

@@ -86,19 +86,9 @@ fn excludes_the_current_calendar_month_from_seasonality() {
 }
 
 #[test]
-fn gives_zero_points_to_a_sideways_season() {
-    let mut history = fixture();
-    set_close(&mut history, "2024-09-30", "104");
-    set_close(&mut history, "2025-09-30", "196");
-    let result = score(&history.candles, date("2026-09-19")).unwrap();
-    assert_eq!(result.explanation.r, Some(decimal("0.01")));
-    assert_eq!(result.seasonality_points, Some(0));
-    assert_eq!(result.technical_score, Some(0));
-}
-
-#[test]
 fn seasonality_thresholds_are_strict_and_symmetric() {
     for (first, second, points, expected_r) in [
+        ("104", "196", 0, "0.01"),
         ("102", "204", 0, "0.02"),
         ("98", "196", 0, "-0.02"),
         ("103", "206", 1, "0.03"),
@@ -110,6 +100,7 @@ fn seasonality_thresholds_are_strict_and_symmetric() {
         let result = score(&history.candles, date("2026-09-19")).unwrap();
         assert_eq!(result.seasonality_points, Some(points));
         assert_eq!(result.explanation.r, Some(decimal(expected_r)));
+        assert_eq!(result.technical_score, Some(points));
     }
 }
 

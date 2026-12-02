@@ -16,33 +16,10 @@ fn empty() -> FundamentalRatios {
 }
 
 #[test]
-fn nonfinancial_boundaries_are_neutral() {
-    for (margin, equity, debt, cash) in [
-        ("-0.02", "0.30", "0.50", "0"),
-        ("0.02", "0.50", "1.50", "1"),
-    ] {
-        let result = score(
-            FundamentalRatios {
-                net_margin: value(margin),
-                operating_margin: value(margin),
-                equity_ratio: value(equity),
-                debt_to_equity: value(debt),
-                ocf_to_net_income: value(cash),
-            },
-            15,
-        );
-        assert_eq!(result.net_margin_points, Some(0));
-        assert_eq!(result.operating_margin_points, Some(0));
-        assert_eq!(result.equity_ratio_points, Some(0));
-        assert_eq!(result.debt_to_equity_points, Some(0));
-        assert_eq!(result.ocf_to_net_income_points, Some(0));
-        assert_eq!(result.fundamental_score, Some(0));
-    }
-}
-
-#[test]
-fn values_just_outside_the_bands_follow_each_metrics_direction() {
+fn nonfinancial_metrics_score_at_and_around_their_thresholds() {
     for (margin, equity, debt, cash, expected) in [
+        ("-0.02", "0.30", "0.50", "0", 0),
+        ("0.02", "0.50", "1.50", "1", 0),
         (
             "0.020000001",
             "0.500000001",

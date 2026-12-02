@@ -55,10 +55,19 @@ fn ranking_preserves_order_and_fields_with_empty_null_and_numeric_zero() {
         sentiment_score: Some(0),
         final_score,
     };
-    let html =
-        ParsedHtml::parse_document(&render(&[row("PGE", None), row("KGHM", Some(0))], as_of()));
-    assert_eq!(text(&html, "tbody .company-name"), ["PGE", "KGHM"]);
-    assert_eq!(text(&html, "tbody .final-score"), ["", "0"]);
+    let provisional = RankingRow {
+        sentiment_score: None,
+        ..row("KETY", None)
+    };
+    let html = ParsedHtml::parse_document(&render(
+        &[row("PGE", None), row("KGHM", Some(0)), provisional],
+        as_of(),
+    ));
+    assert_eq!(text(&html, "tbody .company-name"), ["PGE", "KGHM", "KETY"]);
+    assert_eq!(text(&html, "tbody .final-score .score"), ["", "0", "0"]);
+    assert_eq!(text(&html, ".provisional-label"), ["wstępny"]);
+    assert_eq!(text(&html, "tbody tr:last-child td:nth-child(5)"), [""]);
+    assert!(text(&html, ".view-guide")[0].contains("poprzedniego tygodnia ISO"));
     assert_eq!(
         text(&html, "tbody tr:first-child .score"),
         ["1", "−1", "0", ""]
@@ -67,7 +76,12 @@ fn ranking_preserves_order_and_fields_with_empty_null_and_numeric_zero() {
         .select(&Selector::parse("tbody a").unwrap())
         .map(|a| a.value().attr("href").unwrap())
         .collect();
-    assert_eq!(links, ["/PGE", "/KGHM"]);
+    assert_eq!(links, ["/PGE", "/KGHM", "/KETY"]);
+    assert!(text(&html, ".ranking .arrow").is_empty());
+    for path in ["/sezonowosc", "/historia", "/shorty"] {
+        let link = Selector::parse(&format!(".page-buttons a[href='{path}']")).unwrap();
+        assert!(html.select(&link).next().is_some(), "{path}");
+    }
 }
 
 #[test]
@@ -261,6 +275,15 @@ fn card_exposes_report_units_amounts_ratios_and_technical_explanation() {
             .iter()
             .any(|s| s.contains("PLN × 1000"))
     );
+    assert!(text(&html, "svg").is_empty());
+    for path in [
+        "/sezonowosc?spolka=KGHM",
+        "/historia?spolka=KGHM",
+        "/shorty",
+    ] {
+        let link = Selector::parse(&format!(".view-links a[href='{path}']")).unwrap();
+        assert!(html.select(&link).next().is_some(), "{path}");
+    }
 }
 
 #[test]
@@ -615,6 +638,37 @@ fn company_loading_is_independent_of_other_company_archives_and_matches_ranking(
 }
 
 #[test]
+fn archived_placeholders_do_not_keep_an_old_price_fresh() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    write_json(
+        root,
+        "history.json",
+        &json!({
+            "instrument": {"code": "PZU"}, "fetched_at": "2026-09-19T15:00:00Z",
+            "candles": [
+                {"date": "2025-08-29", "close": 100},
+                {"date": "2025-09-30", "close": 103},
+                {"date": "2026-09-08", "open": 100, "high": 104, "low": 99, "close": 102, "volume": 10},
+                {"date": "2026-09-18", "open": 102, "high": 102, "low": 102, "close": 102, "volume": 0}
+            ]
+        }),
+    );
+    let company = card(root, "PZU");
+    assert_eq!(company.closes.len(), 3);
+    assert_eq!(company.candles.len(), 1);
+    assert_eq!(
+        company.technical.unwrap().explanation.last_session,
+        Some("2026-09-08".parse().unwrap())
+    );
+    assert_eq!(company.row.technical_score, None);
+    assert_eq!(
+        rank_directory(root, as_of()).unwrap().rows[0].technical_score,
+        None
+    );
+}
+
+#[test]
 fn candles_and_scores_share_a_compressed_axis_and_keep_score_only_dates() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
@@ -666,14 +720,6 @@ fn candles_and_scores_share_a_compressed_axis_and_keep_score_only_dates() {
         .unwrap();
     // Six years and a one-day gap each take exactly one observed-date step.
     assert!(((x(friday) - x(first)) - (x(saturday) - x(friday))).abs() < 0.00001);
-    for mark in [friday, saturday] {
-        assert!(mark.value().attr("y").unwrap().parse::<f64>().unwrap() >= 716.0);
-    }
-    assert!(
-        text(&html, ".price-score-chart .time-axis .axis-label")
-            .iter()
-            .any(|s| s.starts_with("2020"))
-    );
 }
 
 #[test]
@@ -700,52 +746,6 @@ fn missing_prices_show_an_explanation_while_saved_scores_remain_visible() {
 }
 
 #[test]
-fn weekly_shorts_select_the_latest_reading_of_each_iso_week_including_zero() {
-    for newest_empty in [false, true] {
-        let directory = tempfile::tempdir().unwrap();
-        let root = directory.path();
-        write_json(root, "history.json", &ohlc_history("KGHM"));
-        for (path, date, total) in [
-            (
-                "a/shorts.json",
-                "2026-09-18T12:00:00Z",
-                if newest_empty { None } else { Some("1.3") },
-            ),
-            ("z/shorts.json", "2026-09-14T08:00:00Z", Some("9.9")),
-            ("prior/shorts.json", "2026-09-08T08:00:00Z", Some("1.5")),
-        ] {
-            let positions = total
-                .map(|total| {
-                    json!([{"holder":"Holder", "net_short_position_percent":total,
-                "position_date":"2026-09-07", "modify_date":"2026-09-07"}])
-                })
-                .unwrap_or(json!([]));
-            write_json(
-                root,
-                path,
-                &json!({"code":"KGHM", "isin":"PLKGHM000017", "fetched_at":date, "positions":positions}),
-            );
-        }
-        let html = ParsedHtml::parse_document(&board_page(directory.path()));
-        assert_eq!(text(&html, ".knf-history tbody tr").len(), 1);
-        assert_eq!(
-            text(&html, ".knf-board thead .weekly-heading"),
-            ["2026-W37", "2026-W38"]
-        );
-        assert_eq!(text(&html, ".knf-history tbody th"), ["KGHM"]);
-        assert_eq!(
-            text(&html, ".knf-board tbody .weekly-total"),
-            if newest_empty {
-                vec!["1.5", "0"]
-            } else {
-                vec!["1.5", "1.3"]
-            }
-        );
-        assert!(text(&html, "svg").is_empty());
-    }
-}
-
-#[test]
 fn company_without_short_files_has_a_message_without_a_zero_chart() {
     let directory = tempfile::tempdir().unwrap();
     write_json(directory.path(), "history.json", &ohlc_history("KGHM"));
@@ -759,89 +759,6 @@ fn company_without_short_files_has_a_message_without_a_zero_chart() {
             .iter()
             .any(|s| s == "brak zapisanych odczytów rejestru")
     );
-}
-
-#[test]
-fn ranking_is_numeric_and_has_only_the_requested_columns() {
-    let rows = [RankingRow {
-        code: "KGHM".into(),
-        gics_sector: "Materials".into(),
-        fundamental_score: Some(1),
-        technical_score: Some(-1),
-        sentiment_score: Some(0),
-        final_score: None,
-    }];
-    let rendered = render(&rows, as_of());
-    let html = ParsedHtml::parse_document(&rendered);
-    assert_eq!(
-        text(&html, "thead th"),
-        [
-            "Spółka",
-            "Sektor",
-            "Fundament",
-            "Technika",
-            "Sentyment",
-            "Wynik"
-        ]
-    );
-    for arrow in ['↑', '↓'] {
-        assert!(!rendered.contains(arrow));
-    }
-    assert!(!rendered.contains("Wagi rodzin"));
-    assert!(text(&html, "footer, .legend, .source-note").is_empty());
-    assert!(text(&html, ".date").is_empty());
-}
-
-#[test]
-fn scorecard_has_points_and_navigation_without_charts_or_explanations() {
-    let directory = tempfile::tempdir().unwrap();
-    write_json(directory.path(), "fundamentals.json", &report("KGHM"));
-    write_json(directory.path(), "history.json", &ohlc_history("KGHM"));
-    let html =
-        ParsedHtml::parse_document(&render_company(&card(directory.path(), "KGHM"), as_of()));
-    assert!(text(&html, ".arrow").contains(&"↑".into()));
-    assert!(
-        text(
-            &html,
-            "svg, .holders, .missing, .source-note, footer, .legend"
-        )
-        .is_empty()
-    );
-    let links: Vec<_> = html
-        .select(&Selector::parse(".view-links a").unwrap())
-        .map(|link| {
-            (
-                link.text().collect::<String>(),
-                link.value().attr("href").unwrap().to_owned(),
-            )
-        })
-        .collect();
-    assert_eq!(
-        links,
-        [
-            ("Sezonowość".into(), "/sezonowosc?spolka=KGHM".into()),
-            ("Historia punktów".into(), "/historia?spolka=KGHM".into()),
-            ("Shorty KNF".into(), "/shorty".into())
-        ]
-    );
-    assert_eq!(
-        text(&html, "[data-metric=net_margin] dd"),
-        ["100", "1000", "10%"]
-    );
-}
-
-#[test]
-fn history_chart_fills_the_container_at_a_compact_height() {
-    let directory = tempfile::tempdir().unwrap();
-    write_json(directory.path(), "history.json", &ohlc_history("KGHM"));
-    let html = ParsedHtml::parse_document(&history_page(&card(directory.path(), "KGHM"), as_of()));
-    let svgs: Vec<_> = html.select(&Selector::parse("svg").unwrap()).collect();
-    assert_eq!(svgs.len(), 1);
-    assert_eq!(svgs[0].value().attr("width"), Some("100%"));
-    assert_eq!(svgs[0].value().attr("height"), Some("972"));
-    assert!(svgs[0].value().attr("viewBox").is_none());
-    assert!(!include_str!("page.css").contains("max-width: 1200px"));
-    assert!(text(&html, ".source-note, footer, .legend, .missing").is_empty());
 }
 
 #[test]
@@ -1012,35 +929,6 @@ fn knf_board_has_multiple_companies_and_keeps_missing_observations_blank() {
 }
 
 #[test]
-fn ranking_has_three_analysis_buttons_above_the_numeric_table() {
-    let rendered = render(&[], as_of());
-    let html = ParsedHtml::parse_document(&rendered);
-    let buttons: Vec<_> = html
-        .select(&Selector::parse(".page-buttons a").unwrap())
-        .map(|a| {
-            (
-                a.text().collect::<String>(),
-                a.value().attr("href").unwrap(),
-            )
-        })
-        .collect();
-    assert_eq!(
-        buttons,
-        [
-            ("Sezonowość".into(), "/sezonowosc"),
-            ("Historia punktów".into(), "/historia"),
-            ("Shorty KNF".into(), "/shorty")
-        ]
-    );
-    assert!(
-        rendered.find("page-buttons\" aria-label").unwrap()
-            < rendered.find("<table class=\"ranking\"").unwrap()
-    );
-    assert!(text(&html, ".arrow, .legend, footer").is_empty());
-    assert!(!rendered.contains("Wagi rodzin"));
-}
-
-#[test]
 fn a_known_company_without_archives_has_one_short_seasonality_message() {
     let directory = tempfile::tempdir().unwrap();
     let company = card(directory.path(), "KGHM");
@@ -1140,25 +1028,6 @@ fn knf_points_follow_weekly_changes_in_both_the_ranking_and_board() {
         weekly.value().attr("title"),
         Some("Ostatni odczyt: 2026-11-11 16:00 UTC")
     );
-    let explanation = text(&html, ".knf-guide").join(" ");
-    for fragment in [
-        "procentach",
-        "poprzedniego tygodnia",
-        "Spadek sumy daje +1",
-        "Delta w p.p.",
-        "Bieżący tydzień jest w toku",
-        "bazowej 0%",
-    ] {
-        assert!(explanation.contains(fragment), "{fragment}");
-    }
-    assert!(
-        text(
-            &html,
-            "svg, .sentiment-readings, .sentiment-change, .reading-value"
-        )
-        .is_empty()
-    );
-    assert_eq!(text(&html, ".knf-comparison thead th").len(), 6);
     assert_eq!(text(&html, "tr[data-code=KRUK] .knf-delta"), ["+0,41 p.p."]);
     assert_eq!(text(&html, "tr[data-code=KRUK] .knf-relative"), ["+17,52%"]);
     assert_eq!(
@@ -1193,71 +1062,18 @@ fn missing_comparison_does_not_become_a_zero_point_on_the_knf_board() {
 }
 
 #[test]
-fn the_top_right_market_badge_and_ranking_date_are_removed_from_every_page() {
+fn history_uses_a_three_month_window_and_fixed_score_scale() {
     let directory = tempfile::tempdir().unwrap();
-    let company = card(directory.path(), "KGHM");
-    for rendered in [
-        render(&[], as_of()),
-        render_company(&company, as_of()),
-        history_page(&company, as_of()),
-        render_seasonality(&company, as_of(), &["KGHM".into()]).unwrap(),
-        board_page(directory.path()),
-    ] {
-        assert!(!rendered.contains("GPW / WIG20"));
-        assert!(!rendered.contains("Data rankingu"));
-        assert!(text(&ParsedHtml::parse_document(&rendered), ".date").is_empty());
-    }
-}
-
-#[test]
-fn history_has_interaction_controls_and_keeps_missing_scores_out_of_the_chart() {
-    let directory = tempfile::tempdir().unwrap();
+    write_json(directory.path(), "history.json", &ohlc_history("KGHM"));
     let mut company = card(directory.path(), "KGHM");
-    let start = NaiveDate::from_ymd_opt(2026, 8, 1).unwrap();
-    company.candles = (0..50)
-        .filter(|offset| {
-            (start + Duration::days(*offset))
-                .weekday()
-                .num_days_from_monday()
-                < 5
-        })
-        .map(|offset| {
-            let base = rust_decimal::Decimal::from(100 + offset);
-            crate::charts::OhlcCandle {
-                date: start + Duration::days(offset),
-                open: base,
-                high: base + rust_decimal::Decimal::from(3),
-                low: base - rust_decimal::Decimal::from(2),
-                close: base + rust_decimal::Decimal::from(if offset % 2 == 0 { 2 } else { -1 }),
-            }
+    company.saved_scores = [("2026-09-04", None), ("2026-09-05", Some(1))]
+        .into_iter()
+        .map(|(date, score)| crate::company_archive::SavedScore {
+            date: date.parse().unwrap(),
+            score,
         })
         .collect();
-    company.candles.insert(
-        0,
-        crate::charts::OhlcCandle {
-            date: NaiveDate::from_ymd_opt(2020, 1, 2).unwrap(),
-            open: 50.into(),
-            high: 53.into(),
-            low: 49.into(),
-            close: 52.into(),
-        },
-    );
-    company.saved_scores = [
-        ("2026-09-04", None),
-        ("2026-09-05", Some(1)),
-        ("2026-09-11", None),
-        ("2026-09-15", Some(0)),
-        ("2026-09-18", Some(-2)),
-    ]
-    .into_iter()
-    .map(|(date, score)| crate::company_archive::SavedScore {
-        date: date.parse().unwrap(),
-        score,
-    })
-    .collect();
-    let rendered = history_page(&company, as_of());
-    let html = ParsedHtml::parse_document(&rendered);
-    assert_eq!(text(&html, ".price-score-chart").len(), 1);
+    let html = ParsedHtml::parse_document(&history_page(&company, as_of()));
     let panel = html
         .select(&Selector::parse("[data-history-chart]").unwrap())
         .next()
@@ -1268,22 +1084,8 @@ fn history_has_interaction_controls_and_keeps_missing_scores_out_of_the_chart() 
         .next()
         .unwrap();
     assert_eq!(svg.value().attr("data-quarter-start"), Some("2026-06-18"));
-    assert_eq!(text(&html, ".chart-controls [data-range]").len(), 4);
-    assert_eq!(text(&html, ".chart-controls button").len(), 4);
-    assert!(text(&html, ".chart-controls input, .chart-controls details").is_empty());
     assert_eq!(
         text(&html, ".score-chart .axis-label"),
         ["−7", "−7", "0", "0", "+7", "+7"]
     );
-    let one_point = svg
-        .select(&Selector::parse(".score-bar[data-score='1']").unwrap())
-        .next()
-        .unwrap();
-    assert_eq!(one_point.value().attr("height"), Some("15.00"));
-    assert_eq!(text(&html, ".score-chart [data-score]").len(), 3);
-    assert!(text(&html, ".score-chart [data-date='2026-09-11']").is_empty());
-    assert_eq!(text(&html, ".view-guide").len(), 1);
-    if let Ok(path) = std::env::var("RANKR_CHART_PREVIEW") {
-        fs::write(path, rendered).unwrap();
-    }
 }

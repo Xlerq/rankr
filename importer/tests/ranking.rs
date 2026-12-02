@@ -95,6 +95,42 @@ fn sums_two_plus_one_plus_zero_as_three() {
 }
 
 #[test]
+fn older_snapshots_are_silent_but_invalid_files_are_reported() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    write_company(root, "KGHM");
+    let fetched_at: chrono::DateTime<chrono::Utc> = "2026-10-02T17:00:00Z".parse().unwrap();
+    let mut older = fundamentals("KGHM");
+    older["fundamentals"]["net_income_parent"] = json!(-100);
+    for days in 1..=90 {
+        older["fetched_at"] = json!(fetched_at - chrono::Days::new(days));
+        write_json(
+            root,
+            &format!("KGHM/archive/{days:02}/fundamentals.json"),
+            &older,
+        );
+    }
+    let mut older_history = history("KGHM");
+    older_history["fetched_at"] = json!("2026-10-01T17:00:00Z");
+    older_history["candles"][1]["close"] = json!(97);
+    write_json(root, "KGHM/archive/history.json", &older_history);
+    write_json(root, "KGHM/broken/fundamentals.json", &json!({}));
+
+    let ranking = rankr::ranking::rank_directory(root, AS_OF.parse().unwrap()).unwrap();
+    assert_eq!(ranking.rows[0].final_score, Some(3));
+    assert_eq!(ranking.skipped.len(), 1);
+    assert_eq!(
+        ranking.skipped[0].source_file,
+        root.join("KGHM/broken/fundamentals.json")
+    );
+    assert!(
+        ranking.skipped[0]
+            .reason
+            .contains("invalid fundamentals JSON")
+    );
+}
+
+#[test]
 fn a_missing_family_yields_null_instead_of_a_partial_sum() {
     for missing in ["sentiment_score", "technical_score", "fundamental_score"] {
         let directory = tempfile::tempdir().unwrap();
@@ -223,6 +259,37 @@ fn sorts_descending_then_by_code_with_null_after_negative_scores() {
     assert_eq!(codes, ["KETY", "KGHM", "PGE", "ALLEGRO"]);
     assert_eq!(result[2]["final_score"], -3);
     assert!(result[3]["final_score"].is_null());
+}
+
+#[test]
+fn ranks_by_fundamentals_and_technicals_when_the_previous_knf_week_is_missing() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    for code in ["ALLEGRO", "KGHM"] {
+        write_company(root, code);
+        fs::remove_file(root.join(code).join("old/shorts.json")).unwrap();
+    }
+    // An observation from two weeks ago cannot fill the missing week.
+    let mut stale = shorts("KGHM", true);
+    stale["fetched_at"] = json!("2026-09-04T12:00:00Z");
+    write_json(root, "KGHM/stale/shorts.json", &stale);
+    let mut weaker = history("ALLEGRO");
+    weaker["candles"][1]["close"] = json!(97);
+    write_json(root, "ALLEGRO/history.json", &weaker);
+
+    let rows = rank(root);
+    assert_eq!(rows[0]["code"], "KGHM");
+    assert_eq!(rows[1]["code"], "ALLEGRO");
+    for row in &rows {
+        assert!(row["sentiment_score"].is_null());
+        assert!(row["final_score"].is_null());
+    }
+
+    write_json(root, "ALLEGRO/old/shorts.json", &shorts("ALLEGRO", true));
+    let rows = rank(root);
+    assert_eq!(rows[0]["code"], "ALLEGRO");
+    assert_eq!(rows[0]["final_score"], 1);
+    assert!(rows[1]["final_score"].is_null());
 }
 
 #[test]
