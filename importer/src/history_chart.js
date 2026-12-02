@@ -63,15 +63,23 @@
         const scoreByDay = new Map(scores.map(score => [score.day, score.value]));
         const priceTicks = Array.from(svg.querySelectorAll(".price-chart .grid-line"));
         const timeLabels = Array.from(svg.querySelectorAll(".time-axis text"));
-        const from = panel.querySelector("[data-from]");
-        const to = panel.querySelector("[data-to]");
         const tooltip = panel.querySelector("[data-tooltip]");
         const cursor = svg.querySelector(".chart-cursor");
+        const priceCrosshair = svg.querySelector(".price-crosshair");
+        const priceLine = priceCrosshair.querySelector("line");
+        const priceLabel = priceCrosshair.querySelector("text");
         const percent = value => value.toFixed(6) + "%";
         const lastDay = dates.at(-1);
         const quarter = rangeForDates(dates, parseDay(svg.dataset.quarterStart), lastDay) || domain;
         let range = quarter;
         let drag = null;
+        let priceBounds = null;
+
+        function clearHover() {
+            cursor.setAttribute("visibility", "hidden");
+            priceCrosshair.setAttribute("visibility", "hidden");
+            tooltip.textContent = "";
+        }
 
         function ticks(nodes, values, visible) {
             nodes.forEach((line, index) => {
@@ -87,8 +95,9 @@
             const visible = candles.filter(candle => inside(candle.index, range));
             let low = Infinity, high = -Infinity;
             for (const candle of visible) { low = Math.min(low, candle.low); high = Math.max(high, candle.high); }
-            const padding = Math.max((high - low) * 0.06, high * 0.005, 0.01);
+            const padding = Math.max((high - low) * 0.06, 0.01);
             const bottom = Math.max(0, low - padding), top = high + padding;
+            priceBounds = visible.length ? { bottom, top } : null;
             const y = value => priceTop + (top - value) / (top - bottom) * (priceBottom - priceTop);
             const width = Math.min(88 / span(range) * 0.65, 1.2);
             for (const candle of candles) {
@@ -124,17 +133,16 @@
                 label.textContent = iso(dates[position]); label.setAttribute("x", percent(xForIndex(position, range)));
                 label.setAttribute("text-anchor", index === 0 ? "start" : index === count - 1 ? "end" : "middle");
             });
-            from.value = iso(dates[range.start]); to.value = iso(dates[range.end]);
             panel.querySelector("[data-range-label]").textContent = iso(dates[range.start]) + " — " + iso(dates[range.end]);
             svg.dataset.visibleStart = iso(dates[range.start]); svg.dataset.visibleEnd = iso(dates[range.end]);
-            cursor.setAttribute("visibility", "hidden"); tooltip.textContent = "";
+            clearHover();
         }
-        function pointerFraction(event) {
-            const bounds = svg.getBoundingClientRect();
+        function pointerFraction(event, bounds = svg.getBoundingClientRect()) {
             return Math.max(0, Math.min(1, ((event.clientX - bounds.left) / bounds.width - 0.06) / 0.88));
         }
         function showValue(event) {
-            const index = Math.min(range.end, range.start + Math.floor(pointerFraction(event) * span(range)));
+            const bounds = svg.getBoundingClientRect();
+            const index = Math.min(range.end, range.start + Math.floor(pointerFraction(event, bounds) * span(range)));
             const day = dates[index];
             const candle = candleByDay.get(day), value = scoreByDay.get(day);
             const price = candle ? [`O ${priceFormat.format(candle.open)}`, `H ${priceFormat.format(candle.high)}`,
@@ -142,15 +150,19 @@
             tooltip.textContent = `${iso(day)} · ${price} · Ocena: ${value === undefined ? "brak" : value}`;
             const x = percent(xForIndex(index, range)); cursor.setAttribute("x1", x); cursor.setAttribute("x2", x);
             cursor.setAttribute("visibility", "visible");
+            const y = event.clientY - bounds.top;
+            if (!priceBounds || y < priceTop || y > priceBottom) {
+                priceCrosshair.setAttribute("visibility", "hidden");
+                return;
+            }
+            const fraction = (y - priceTop) / (priceBottom - priceTop);
+            const cursorPrice = priceBounds.top - fraction * (priceBounds.top - priceBounds.bottom);
+            priceLine.setAttribute("y1", y);
+            priceLine.setAttribute("y2", y);
+            priceLabel.setAttribute("y", y < priceTop + 22 ? y + 18 : y - 7);
+            priceLabel.textContent = priceFormat.format(cursorPrice);
+            priceCrosshair.setAttribute("visibility", "visible");
         }
-        for (const input of [from, to]) { input.min = iso(dates[0]); input.max = iso(lastDay); }
-        panel.querySelector("[data-apply]").addEventListener("click", () => {
-            const next = rangeForDates(dates, parseDay(from.value), parseDay(to.value));
-            from.setCustomValidity(next ? "" : "Brak zapisów w wybranym okresie.");
-            if (next) { draw(next); panel.querySelector(".chart-dates").open = false; }
-            else from.reportValidity();
-        });
-        from.addEventListener("input", () => from.setCustomValidity(""));
         panel.querySelectorAll("[data-range]").forEach(button => button.addEventListener("click", () => {
             const choice = button.dataset.range;
             if (choice === "all") draw(domain);
@@ -160,11 +172,10 @@
                 draw(rangeForDates(dates, start, lastDay));
             }
         }));
-        panel.querySelectorAll("[data-zoom]").forEach(button => button.addEventListener("click", () => draw(zoomWindow(range, domain, Number(button.dataset.zoom)))));
-        panel.querySelectorAll("[data-pan]").forEach(button => button.addEventListener("click", () => draw(panWindow(range, domain, Math.round(span(range) * Number(button.dataset.pan)) || Math.sign(Number(button.dataset.pan))))));
         svg.addEventListener("wheel", event => {
             if (!event.ctrlKey) return;
             event.preventDefault(); draw(zoomWindow(range, domain, Math.exp(Math.max(-500, Math.min(500, event.deltaY)) * 0.002), pointerFraction(event)));
+            showValue(event);
         }, { passive: false });
         svg.addEventListener("pointerdown", event => {
             if (event.button !== 0) return;
@@ -178,7 +189,7 @@
         const stopDrag = () => { drag = null; panel.classList.remove("dragging"); };
         svg.addEventListener("pointerup", stopDrag); svg.addEventListener("pointercancel", stopDrag);
         svg.addEventListener("lostpointercapture", stopDrag);
-        svg.addEventListener("pointerleave", () => { if (!drag) { cursor.setAttribute("visibility", "hidden"); tooltip.textContent = ""; } });
+        svg.addEventListener("pointerleave", () => { if (!drag) clearHover(); });
         svg.addEventListener("keydown", event => {
             if (!["ArrowLeft", "ArrowRight", "+", "=", "-", "Home"].includes(event.key)) return;
             event.preventDefault();

@@ -26,9 +26,9 @@ pub(crate) struct ShortTotal {
 const LEFT: f64 = 6.0;
 const RIGHT: f64 = 94.0;
 const PRICE_TOP: f64 = 36.0;
-const PRICE_BOTTOM: f64 = 424.0;
-const SCORE_TOP: f64 = 484.0;
-const SCORE_BOTTOM: f64 = 694.0;
+const PRICE_BOTTOM: f64 = 656.0;
+const SCORE_TOP: f64 = 716.0;
+const SCORE_BOTTOM: f64 = SCORE_TOP + 210.0;
 const SCORE_REFERENCE_LIMIT: f64 = 7.0;
 
 /// One slot per observed date. Closed-market days without a score take no space.
@@ -101,15 +101,18 @@ pub(crate) fn render(candles: &[OhlcCandle], currency: &str, scores: &[SavedScor
     ) {
         html.push_str(r#"<div class="chart-controls" hidden aria-label="Zakres historii">
 <button type="button" data-range="scores">Od pierwszej oceny</button><button type="button" data-range="quarter">3 mies.</button><button type="button" data-range="365">Rok</button><button type="button" data-range="all">Całość</button>
-<button type="button" data-zoom="0.5" aria-label="Powiększ wykres">+</button><button type="button" data-zoom="2" aria-label="Pomniejsz wykres">−</button>
-<button type="button" data-pan="-0.5" aria-label="Wcześniej">←</button><button type="button" data-pan="0.5" aria-label="Później">→</button>
-<details class="chart-dates"><summary>Daty</summary><div><label>Od <input type="date" data-from></label><label>Do <input type="date" data-to></label><button type="button" data-apply>Pokaż</button></div></details><output class="chart-range" data-range-label></output></div>"#);
+<output class="chart-range" data-range-label></output></div>"#);
         let end = *axis.dates.last().unwrap();
         let quarter_start = end.checked_sub_months(Months::new(3)).unwrap_or(end);
         let attrs = format!(
             "data-quarter-start=\"{quarter_start}\" data-price-top=\"{PRICE_TOP}\" data-price-bottom=\"{PRICE_BOTTOM}\" tabindex=\"0\""
         );
-        let mut svg = svg_start("price-score-chart", "Cena i zapisane wyniki", 740.0, &attrs);
+        let mut svg = svg_start(
+            "price-score-chart",
+            "Cena i zapisane wyniki",
+            SCORE_BOTTOM + 46.0,
+            &attrs,
+        );
         let _ = write!(
             svg,
             "<text class=\"panel-label\" x=\"6%\" y=\"22\">Cena {}</text><g class=\"price-chart\">",
@@ -126,7 +129,7 @@ pub(crate) fn render(candles: &[OhlcCandle], currency: &str, scores: &[SavedScor
         axis.draw(&mut svg, SCORE_BOTTOM + 32.0);
         let _ = write!(
             svg,
-            "</g><line class=\"chart-cursor\" x1=\"6%\" x2=\"6%\" y1=\"{PRICE_TOP}\" y2=\"{SCORE_BOTTOM}\" visibility=\"hidden\"/>"
+            "</g><line class=\"chart-cursor\" x1=\"{LEFT}%\" x2=\"{LEFT}%\" y1=\"{PRICE_TOP}\" y2=\"{SCORE_BOTTOM}\" visibility=\"hidden\"/><g class=\"price-crosshair\" visibility=\"hidden\" aria-hidden=\"true\"><line class=\"chart-cursor\" x1=\"{LEFT}%\" x2=\"{RIGHT}%\"/><text x=\"{RIGHT}%\" dx=\"-8\" text-anchor=\"end\"></text></g>"
         );
         svg_end(&mut svg);
         html.push_str(&svg);
@@ -167,7 +170,7 @@ fn draw_prices(svg: &mut String, candles: &[OhlcCandle], axis: &DateAxis) {
         .iter()
         .map(|c| number(c.high))
         .fold(f64::NEG_INFINITY, f64::max);
-    let padding = ((high - low) * 0.06).max(high * 0.005).max(0.01);
+    let padding = ((high - low) * 0.06).max(0.01);
     let bottom = (low - padding).max(0.0);
     let top = high + padding;
     let y = |price: Decimal| {

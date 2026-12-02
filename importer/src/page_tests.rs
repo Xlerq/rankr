@@ -576,7 +576,7 @@ fn candles_and_scores_share_a_compressed_axis_and_keep_score_only_dates() {
     // Six years and a one-day gap each take exactly one observed-date step.
     assert!(((x(friday) - x(first)) - (x(saturday) - x(friday))).abs() < 0.00001);
     for mark in [friday, saturday] {
-        assert!(mark.value().attr("y").unwrap().parse::<f64>().unwrap() >= 484.0);
+        assert!(mark.value().attr("y").unwrap().parse::<f64>().unwrap() >= 716.0);
     }
     assert!(
         text(&html, ".price-score-chart .time-axis .axis-label")
@@ -747,7 +747,7 @@ fn history_chart_fills_the_container_at_a_compact_height() {
     let svgs: Vec<_> = html.select(&Selector::parse("svg").unwrap()).collect();
     assert_eq!(svgs.len(), 1);
     assert_eq!(svgs[0].value().attr("width"), Some("100%"));
-    assert_eq!(svgs[0].value().attr("height"), Some("740"));
+    assert_eq!(svgs[0].value().attr("height"), Some("972"));
     assert!(svgs[0].value().attr("viewBox").is_none());
     assert!(!include_str!("page.css").contains("max-width: 1200px"));
     assert!(text(&html, ".source-note, footer, .legend, .missing").is_empty());
@@ -1178,6 +1178,8 @@ fn history_has_interaction_controls_and_keeps_missing_scores_out_of_the_chart() 
         .unwrap();
     assert_eq!(svg.value().attr("data-quarter-start"), Some("2026-06-18"));
     assert_eq!(text(&html, ".chart-controls [data-range]").len(), 4);
+    assert_eq!(text(&html, ".chart-controls button").len(), 4);
+    assert!(text(&html, ".chart-controls input, .chart-controls details").is_empty());
     assert_eq!(
         text(&html, ".score-chart .axis-label"),
         ["−7", "−7", "0", "0", "+7", "+7"]

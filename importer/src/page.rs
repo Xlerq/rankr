@@ -332,7 +332,7 @@ fn render_chart(card: &CompanyCard, as_of: NaiveDate, codes: &[String]) -> Strin
     let mut body = page_heading("Historia punktów", as_of);
     body.push_str(&global_links("/historia", Some(&card.row.code)));
     body.push_str(&company_selector("/historia", &card.row.code, codes));
-    body.push_str("<p class=\"view-guide\">Domyślnie widzisz trzy ostatnie miesiące dostępnych danych. Świece pokazują sesje, a słupki zapisane oceny. Najedź na świecę, by odczytać datę. Przeciągnij wykres, aby go przesunąć. Ctrl + kółko myszy zmienia powiększenie.</p>");
+    body.push_str("<p class=\"view-guide\">Domyślnie widzisz trzy ostatnie miesiące dostępnych danych. Kursor pokazuje cenę i datę sesji. Przeciągnij wykres, aby go przesunąć. Ctrl + kółko myszy zmienia powiększenie.</p>");
     body.push_str(&crate::charts::render(
         &card.candles,
         &card.currency,
