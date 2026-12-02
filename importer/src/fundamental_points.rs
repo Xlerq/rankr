@@ -1,4 +1,4 @@
-//! Fixed fundamental thresholds. GICS selects a template, never a peer group.
+//! Fixed fundamental thresholds for the sector templates outside bank scoring.
 
 use rust_decimal::Decimal;
 use serde::Serialize;
@@ -20,8 +20,8 @@ pub struct FundamentalPoints {
 /// Score one company's ratios without access to other companies or external data.
 pub fn score(mut ratios: FundamentalRatios, gics_sector_code: u16) -> FundamentalPoints {
     let equity_ratio_points = if gics_sector_code == 40 {
-        // The entire Financials sector uses only equity, including insurers and KRUK.
-        // Known limitation: bank thresholds give KRUK (GICS 4020, equity ratio ~0.4) +1.
+        // The Financials sector template scores equity. The bank-specific
+        // template is evaluated separately from the banks' quarterly reports.
         ratios.net_margin = None;
         ratios.operating_margin = None;
         ratios.debt_to_equity = None;

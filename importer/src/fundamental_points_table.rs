@@ -35,7 +35,14 @@ pub(crate) struct GicsEntry {
     gpw_code: String,
     pub(crate) gics_sector_code: u16,
     pub(crate) gics_sector: String,
+    gics_industry_group_code: u16,
     gics_industry_group: String,
+}
+
+impl GicsEntry {
+    pub(crate) fn is_bank(&self) -> bool {
+        self.gics_industry_group_code == crate::bank_fundamentals::BANKS
+    }
 }
 
 pub fn build_table(directory: &Path) -> Result<FundamentalPointsTable> {

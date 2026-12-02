@@ -13,13 +13,14 @@ use serde::Serialize;
 
 use crate::{
     archive::{SkippedFile, find_files},
+    bank_fundamentals::BankReports,
     fundamental_points_table,
     model::ShortsSnapshot,
     sentiment, storage, technical_table,
 };
 
 /// Increment when scoring formulas, observation periods, thresholds or family weights change.
-pub const SCORING_VERSION: &str = "v2-weekly-sentiment";
+pub const SCORING_VERSION: &str = "v3-bank-fundamentals";
 
 #[derive(Debug, Serialize)]
 pub struct RankingRow {
@@ -52,11 +53,22 @@ pub fn archive_snapshot(directory: &Path, computed_at: DateTime<Utc>) -> Result<
 /// Join family scores by code. Sentiment uses the two ISO weeks ending at as_of;
 /// the technical calculation uses only candles before as_of.
 pub fn rank_directory(directory: &Path, as_of: NaiveDate) -> Result<Ranking> {
+    let classifications = fundamental_points_table::gics_map()?;
+    let reports = BankReports::load(directory, &classifications)?;
+    rank_with_bank_reports(directory, as_of, &reports)
+}
+
+pub(crate) fn rank_with_bank_reports(
+    directory: &Path,
+    as_of: NaiveDate,
+    reports: &BankReports,
+) -> Result<Ranking> {
     let fundamentals = fundamental_points_table::build_table(directory)
         .context("building the fundamental points table")?;
     let technical = technical_table::rank_directory(directory, as_of)
         .context("building the technical table")?;
     let classifications = fundamental_points_table::gics_map()?;
+    let banks = reports.scores(as_of);
 
     let mut skipped = fundamentals.skipped;
     skipped.extend(technical.skipped);
@@ -94,7 +106,11 @@ pub fn rank_directory(directory: &Path, as_of: NaiveDate) -> Result<Ranking> {
             });
             continue;
         };
-        let fundamental_score = fundamentals.get(code).copied().flatten();
+        let fundamental_score = if gics.is_bank() {
+            banks.get(code).map(|points| points.total())
+        } else {
+            fundamentals.get(code).copied().flatten()
+        };
         let technical_score = technical.get(code).copied().flatten();
         let (newer, older) = sentiment::weekly_pair(
             shorts

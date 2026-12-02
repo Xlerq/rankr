@@ -2,6 +2,8 @@
 //! The rankr program refreshes these data sources before starting its local page.
 
 pub mod archive;
+mod bank_collect;
+mod bank_fundamentals;
 mod charts;
 mod company_archive;
 pub mod data_collect;

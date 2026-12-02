@@ -338,7 +338,7 @@ TAURONPE & 55 & 5510 & Utilities \\
 
 Grupa 4010 obejmuje w tej mapie pięć banków, natomiast PZU i KRUK mają odpowiednio grupy 4030 i 4020. Wszystkie te spółki należą jednak do wspólnego sektora 40. Z kolei CDPROJEKT zapisano w grupie mediów i rozrywki sektora 50. Sam fakt tworzenia oprogramowania nie oznacza więc w tej mapie przynależności do sektora informatycznego 45.
 
-Przypisania są elementem konfiguracji projektu i są dołączane do programu podczas kompilacji. Program nie pobiera ich z MSCI ani nie wyznacza automatycznie z raportów finansowych. Starsza kolumna \texttt{sector}, z etykietami takimi jak \texttt{Banking} czy \texttt{Mining}, pozostaje odrębna od pól GICS i nie steruje punktacją. Wzór korzysta z dwucyfrowego kodu sektora, zgodnie z opisem w podrozdziale~\ref{sec:gics-scoring}.
+Przypisania są elementem konfiguracji projektu i są dołączane do programu podczas kompilacji. Program nie pobiera ich z MSCI ani nie wyznacza automatycznie z raportów finansowych. Starsza kolumna \texttt{sector}, z etykietami takimi jak \texttt{Banking} czy \texttt{Mining}, pozostaje odrębna od pól GICS i nie steruje punktacją. Kod sektora wybiera reguły dla spółek finansowych, a kod grupy branżowej wydziela spośród nich banki, zgodnie z opisem w podrozdziale~\ref{sec:gics-scoring}.
 
 Tabela dokumentuje zawartość mapy, natomiast dokumentacja MSCI objaśnia strukturę standardu. Mapa nie zawiera osobnego źródła i daty potwierdzenia oficjalnego przypisania GICS każdej spółki. Nie można więc utożsamiać tej tabeli z bieżącym wykazem klasyfikacji opublikowanym przez dostawcę standardu.
 
@@ -522,13 +522,13 @@ Relacja zobowiązań do kapitału wymaga obu części zobowiązań: długo- i kr
 \subsection{Wpływ GICS na wybór reguł}
 \label{sec:gics-scoring}
 
-Klasyfikacja z podrozdziału~\ref{sec:gics} wybiera w programie jeden z dwóch zestawów reguł. Dla kodu sektora 40 stosowany jest wariant finansowy, a dla wszystkich pozostałych kodów wspólny wariant pięciu wskaźników z tabeli~\ref{tab:thresholds}. Nie ma osobnych progów dla każdego z jedenastu sektorów ani porównywania wyniku spółki ze średnią jej branży. Kod grupy branżowej nie uczestniczy w wyborze wariantu; nazwa grupy służy do opisu danych, a główna strona pokazuje nazwę sektora.
+Klasyfikacja z podrozdziału~\ref{sec:gics} wyznacza jeden z trzech wariantów. Banki z grupy 4010 mają własną punktację. Dla pozostałych spółek z sektora 40 stosowany jest wskaźnik udziału kapitału w aktywach. Spółki spoza sektora 40 korzystają z pięciu wskaźników z tabeli~\ref{tab:thresholds}.
 
-W wariancie Financials punktowany jest wyłącznie udział kapitału własnego przypisanego udziałowcom jednostki dominującej w aktywach. Wartość powyżej $0{,}10$, czyli $10\%$, daje $+1$, poniżej $0{,}08$, czyli $8\%$, daje $-1$, a przedział od $8\%$ do $10\%$ włącznie daje zero. Brak wskaźnika oznacza brak wyniku fundamentalnego. Pozostałe cztery wskaźniki i ich punkty są w tym wariancie ustawiane na \texttt{null}, nawet gdy można byłoby obliczyć je z dostępnych danych.
+W wariancie dla spółek finansowych spoza grupy banków, w tym PZU i KRUK, udział kapitału własnego w aktywach powyżej $10\%$ daje $+1$, a poniżej $8\%$ daje $-1$. Przedział od $8\%$ do $10\%$ włącznie daje zero. Brak wskaźnika oznacza brak wyniku fundamentalnego.
 
-Przykładowo udział kapitału równy $0{,}11$, czyli $11\%$, otrzyma $+1$ dla sektora 40 i $-1$ poza nim, ponieważ w drugim wariancie leży poniżej progu $30\%$. Jest to przykład działania progów, bez przypisywania tej wartości konkretnej spółce. Identyczna wartość wskaźnika może zatem otrzymać różną punktację po zmianie sektora. Spółka bez wpisu w mapie GICS jest pomijana przy budowie punktacji fundamentalnej i wspólnego rankingu, z zapisaniem informacji o przyczynie.
+Ocenę banku oparto na czterech miarach kondycji. Są to rentowność kapitału własnego za ostatnie 12 miesięcy (ROE), udział kredytów niepracujących (NPL), nadwyżka kapitału podstawowego Tier I (CET1) ponad wymóg banku i kwartalna relacja kosztów do dochodów (C/I). Miary tego typu wykorzystuje się w monitorowaniu sektora bankowego \cite{ebarisk}. Przyjęto porównanie z medianą banków z tego samego kwartału, aby wspólny poziom wskaźników w sektorze nie nadawał wszystkim z góry tej samej oceny. Każda miara daje $-1$, $0$ lub $+1$, a suma od $-4$ do $+4$ wchodzi do rankingu z wagą jeden.
 
-Progi punktowe są regułami projektu, a nie częścią standardu GICS. Alternatywą byłoby zastosowanie jednego zestawu progów dla wszystkich spółek; obecny wariant wprowadza rozróżnienie sektora finansowego. Obejmuje ono jednak nie tylko pięć banków, lecz również PZU i KRUK, mimo różnych grup branżowych. Konsekwencje wspólnych progów i różnej liczby punktowanych wskaźników opisano w podrozdziale~\ref{sec:limitations}.
+Punkt wymaga odchylenia od mediany większego niż odpowiednio $2$, $0{,}5$, $1$ i $3$ punkty procentowe. Dodatni punkt daje wyższy ROE lub większa nadwyżka CET1 oraz niższy NPL lub C/I. Nadwyżka CET1 poniżej jednego punktu procentowego zawsze daje $-1$, a punkt dodatni wymaga nadwyżki co najmniej trzech punktów procentowych. Do porównania trafia ostatni kwartał, którego raporty wszystkich banków były dostępne przed dniem rankingu. Wynik opisuje względną kondycję banku i nie stanowi samodzielnej prognozy zmiany ceny akcji.
 
 % TODO(thesis): Expand the interpretation of the ratios and justify the adopted threshold convention.
 
@@ -595,15 +595,15 @@ cargo test --workspace --locked --offline
 \section{Ograniczenia}
 \label{sec:limitations}
 
-Wagi rodzin są równe, ale ich zakresy są różne: fundamenty mają od $-5$ do $+5$ (w sektorze finansowym od $-1$ do $+1$), wynik techniczny od $-2$ do $+2$, a sygnał KNF od $-1$ do $+1$. Fundamenty mogą być sumą niepełnego zestawu wskaźników; nie obejmują jeszcze wyceny ani dynamiki rok do roku. Rejestr KNF pokazuje tylko ujawnione pozycje, więc pusta lista nie dowodzi braku krótkiej sprzedaży ani optymizmu inwestorów.
+Wagi rodzin są równe, ale ich zakresy są różne. Fundamenty mają od $-5$ do $+5$ poza sektorem finansowym, od $-4$ do $+4$ dla banków i od $-1$ do $+1$ dla pozostałych spółek finansowych. Wynik techniczny ma zakres od $-2$ do $+2$, a sygnał KNF od $-1$ do $+1$. Wycena pozostaje poza zakresem punktacji. Rejestr KNF pokazuje tylko ujawnione pozycje, więc pusta lista nie dowodzi braku krótkiej sprzedaży.
 
-Wspólny wariant Financials nie uwzględnia odmienności banków, ubezpieczycieli i pozostałych usług finansowych. Przykładowo udział kapitału $40\%$ daje w nim $+1$, niezależnie od tego, czy dotyczy banku, czy spółki z grupy 4020. Wspólny zestaw progów nie dowodzi zatem jednakowej interpretacji ekonomicznej we wszystkich tych grupach. Ponieważ przypisania sektorowe są stałą częścią mapy programu, zmiana klasyfikacji wymaga aktualizacji pliku i ponownej kompilacji.
+Mediana banków przemieszcza się wraz z poziomem wskaźników w sektorze. Jeżeli wszystkie banki poprawią wskaźnik o tyle samo, ich pozycje względem mediany pozostaną takie same. Dlatego na karcie spółki podano także bezwzględne wartości wskaźników. Dla ubezpieczycieli i pozostałych usług finansowych nadal obowiązują wspólne progi udziału kapitału.
 
-Program korzysta ze stałej mapy spółek i najnowszych zapisanych danych, bez odtwarzania historycznych składów indeksu i dostępności raportów. Odcięcie przyszłych świec nie wystarcza więc do wiarygodnego odtworzenia całego rankingu z przeszłości. Dopisywanie nowych cen nie odświeża też dawnych korekt dostawcy, a kompletność sesji nie jest sprawdzana względem niezależnego kalendarza giełdowego.
+Program korzysta ze stałej mapy spółek. Widok historii banku odtwarza fundament według daty dostępności raportów i zachowuje technikę oraz sentyment ze starszego zapisu. Spółki spoza grupy bankowej zachowują zapisany wynik. Pełne odtworzenie rankingu spoza okresu archiwum wymagałoby ustalenia historycznego składu indeksu i dostępności wszystkich danych.
 
 \section{Ocena przydatności rankingu}
 
-Sprawdzenie kodu nie rozstrzyga, czy wyżej ocenione spółki osiągają później lepsze zwroty. Potrzebne jest zachowywanie rankingów przed okresem pomiaru i porównanie ich z późniejszymi wynikami spółek. Aplikacja nie zapisuje obecnie automatycznej historii rankingów.
+Sprawdzenie kodu nie rozstrzyga, czy wyżej ocenione spółki osiągają później lepsze zwroty. Aplikacja zapisuje ranking przy uruchomieniu, dzięki czemu zachowany wynik można porównać z późniejszymi zwrotami.
 
 % TODO(thesis): Define the observation period, return calculation, benchmark and treatment of tied scores.
 % TODO(thesis): Add actual evaluation results with sample size and data coverage; do not infer 6-12 month performance from a shorter observation.
@@ -657,6 +657,12 @@ Yahoo Help.
 \newblock \textit{What is the adjusted close?}
 \newblock \url{https://in.help.yahoo.com/kb/adjusted-close-sln28256.html}.
 \newblock Dostęp: 28.10.2026.
+
+\bibitem{ebarisk}
+Europejski Urząd Nadzoru Bankowego.
+\newblock \textit{Risk Dashboard, Q2 2026}, załącznik z definicjami wskaźników.
+\newblock \url{https://eba.europa.eu/risk-and-data-analysis/risk-analysis/risk-monitoring/risk-dashboard}.
+\newblock Dostęp: 02.12.2026.
 
 \bibitem{statements}
 U.S. Securities and Exchange Commission.

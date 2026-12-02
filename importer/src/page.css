@@ -61,6 +61,22 @@ tbody tr:last-child > * { border-bottom: 0; }
 .metric { padding: 20px 0; border-top: 1px solid var(--line); }
 .metric:first-child { border-top: 0; }
 .metric-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 20px; }
+.metric-title { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.metric-help { display: inline-flex; flex: none; }
+.metric-help-button {
+    display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0;
+    border: 1px solid var(--muted); border-radius: 50%; background: transparent;
+    color: var(--muted); font: inherit; font-size: 15px; line-height: 1; cursor: help;
+}
+.metric-help-button:hover, .metric-help-button:focus-visible { color: var(--text); border-color: var(--text); }
+.metric-help-button:focus-visible { outline: 1px solid var(--text); outline-offset: 3px; }
+.metric-tooltip {
+    position: absolute; z-index: 3; inset-block-start: 100%; inset-inline-start: 0;
+    width: min(22rem, calc(100vw - 68px)); padding: 10px 12px; visibility: hidden;
+    border: 1px solid var(--muted); border-radius: 4px; background: var(--bg);
+    color: var(--text); font-size: 15px; line-height: 1.45; box-shadow: 0 4px 12px #0006;
+}
+.metric-help:hover .metric-tooltip, .metric-help:focus-within .metric-tooltip { visibility: visible; }
 h3 { margin: 0; font-size: 16px; font-weight: 500; }
 dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 18px 24px; margin: 18px 0 0; }
 dt { color: var(--muted); font-size: 13px; margin-bottom: 7px; }

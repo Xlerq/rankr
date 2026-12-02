@@ -1,4 +1,5 @@
 use super::*;
+use crate::ranking::rank_directory;
 use chrono::Duration;
 use scraper::{Html as ParsedHtml, Selector};
 use serde_json::{Value, json};
@@ -106,7 +107,7 @@ fn null_on_card_never_becomes_zero_an_arrow_or_a_state_color() {
 
 #[test]
 fn financials_only_shows_equity_even_when_report_contains_positive_margins() {
-    for code in ["PKOBP", "PZU", "KRUK"] {
+    for code in ["PZU", "KRUK"] {
         let directory = tempfile::tempdir().unwrap();
         write_json(directory.path(), "fundamentals.json", &report(code));
         let html =
@@ -120,6 +121,100 @@ fn financials_only_shows_equity_even_when_report_contains_positive_margins() {
                 .all(|s| !s.contains("margin"))
         );
     }
+}
+
+#[test]
+fn bank_card_and_ranking_use_the_same_four_indicators() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    write_json(root, "fundamentals.json", &report("ALIOR"));
+    let company = card(root, "ALIOR");
+    let ranking = rank_directory(root, as_of()).unwrap();
+    assert_eq!(ranking.rows[0].fundamental_score, Some(-2));
+    assert_eq!(
+        company.row.fundamental_score,
+        ranking.rows[0].fundamental_score
+    );
+    let html = ParsedHtml::parse_document(&render_company(&company, as_of()));
+    assert_eq!(
+        text(&html, ".metric h3"),
+        [
+            "Zwrot z kapitału (ROE)",
+            "Kredyty niepracujące (NPL)",
+            "Nadwyżka kapitału CET1",
+            "Koszty do dochodów (C/I)"
+        ]
+    );
+    assert_eq!(text(&html, ".metric .arrow"), ["↓", "↓", "↑", "↓"]);
+    assert!(text(&html, ".metric dt").contains(&"Mediana banków".into()));
+
+    let index = ArchiveIndex::read(root).unwrap();
+    let december = "2026-12-02".parse().unwrap();
+    let erste = scorecard::load(&index, "ERSTEPL", december)
+        .unwrap()
+        .unwrap();
+    let html = ParsedHtml::parse_document(&render_company(&erste, december));
+    assert_eq!(
+        text(&html, "[data-metric=roe_ttm] dd")[..3],
+        ["16,68%", "18,23%", "30.09.2026"]
+    );
+    assert_eq!(
+        text(&html, "[data-metric=cet1_headroom] dd")[..2],
+        ["8,07 p.p.", "4,76 p.p."]
+    );
+    assert_eq!(
+        text(&html, "button[aria-describedby='help-cet1_headroom']"),
+        ["i"]
+    );
+    assert!(text(&html, "#help-cet1_headroom[role=tooltip]")[0].contains("pokrywania strat"));
+
+    let before_reports = "2026-07-26".parse().unwrap();
+    let card = scorecard::load(&index, "ALIOR", before_reports)
+        .unwrap()
+        .unwrap();
+    assert_eq!(card.row.fundamental_score, None);
+}
+
+#[test]
+fn bank_history_uses_the_publishable_quarter_and_saved_family_scores() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let write = |date: &str, version: &str, sentiment: Option<i8>| {
+        let relative = format!("rankings/{date}/ranking.json");
+        write_json(
+            root,
+            &relative,
+            &json!({
+                "computed_at": format!("{date}T22:00:00Z"),
+                "as_of": date,
+                "scoring_version": version,
+                "rows": [
+                    {"code": "MBANK", "final_score": 2, "technical_score": 2, "sentiment_score": sentiment},
+                    {"code": "KGHM", "final_score": 4, "technical_score": 1, "sentiment_score": 0}
+                ]
+            }),
+        );
+        root.join(relative)
+    };
+    let original = write("2026-10-29", "v1", Some(0));
+    let original_contents = fs::read(&original).unwrap();
+    write("2026-11-05", "v2-weekly-sentiment", Some(0));
+    write("2026-11-06", "v2-weekly-sentiment", Some(0));
+    write("2026-11-07", "v2-weekly-sentiment", None);
+    write("2026-11-08", crate::ranking::SCORING_VERSION, Some(1));
+    let index = ArchiveIndex::read(root).unwrap();
+    let values = |code| {
+        index
+            .company(code)
+            .unwrap()
+            .scores
+            .iter()
+            .map(|saved| saved.score)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(values("MBANK"), [Some(1), Some(1), Some(2), None, Some(2)]);
+    assert_eq!(values("KGHM"), [Some(4); 5]);
+    assert_eq!(fs::read(original).unwrap(), original_contents);
 }
 
 #[test]
@@ -150,7 +245,7 @@ fn card_exposes_report_units_amounts_ratios_and_technical_explanation() {
     );
     assert_eq!(
         text(&html, "[data-metric=debt_to_equity] dd"),
-        ["200", "100", "400", "0.75"]
+        ["200", "100", "400", "0,75"]
     );
     assert_eq!(
         text(&html, "[data-metric=seasonality_points] dd"),
@@ -158,8 +253,9 @@ fn card_exposes_report_units_amounts_ratios_and_technical_explanation() {
     );
     assert_eq!(
         text(&html, "[data-metric=trend_points] dd"),
-        ["110", "100.05", "9.945%"]
+        ["110", "100,05", "9,95%"]
     );
+    assert_eq!(text(&html, ".metric-help-button").len(), 8);
     assert!(
         text(&html, ".metric dt")
             .iter()
@@ -181,7 +277,7 @@ fn sentiment_details_use_the_rankings_pair_without_a_holder_list() {
     write_json(
         root,
         "old/shorts.json",
-        &snapshot("2026-09-11T18:00:00Z", "1.5"),
+        &snapshot("2026-09-11T18:00:13.123456789Z", "1.5"),
     );
     write_json(
         root,
@@ -191,7 +287,7 @@ fn sentiment_details_use_the_rankings_pair_without_a_holder_list() {
     write_json(
         root,
         "new/shorts.json",
-        &snapshot("2026-09-19T12:00:00Z", "1.2"),
+        &snapshot("2026-09-19T12:00:49.987654321Z", "1.23456"),
     );
     let company = card(root, "KGHM");
     assert_eq!(company.row.sentiment_score, Some(1));
@@ -199,12 +295,7 @@ fn sentiment_details_use_the_rankings_pair_without_a_holder_list() {
     let html = ParsedHtml::parse_document(&rendered);
     assert_eq!(
         text(&html, ".short-totals dd"),
-        [
-            "1.2%",
-            "2026-09-19T12:00:00+00:00",
-            "1.5%",
-            "2026-09-11T18:00:00+00:00"
-        ]
+        ["1,23%", "19.09.2026, 12:00", "1,5%", "11.09.2026, 18:00"]
     );
     assert!(text(&html, ".holders").is_empty());
     assert!(text(&html, "svg").is_empty());

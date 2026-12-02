@@ -8,6 +8,7 @@ use rust_decimal::Decimal;
 use serde::Deserialize;
 
 use crate::{
+    bank_fundamentals::BankPoints,
     charts::OhlcCandle,
     company_archive::{ArchiveIndex, CompanyCode, CompanyFiles, SavedScore, read_json},
     fundamental_points::{self, FundamentalPoints},
@@ -22,6 +23,8 @@ use crate::{
 pub(crate) struct CompanyCard {
     pub row: RankingRow,
     pub fundamental: Option<(FundamentalPoints, FundamentalSnapshot)>,
+    pub bank: Option<BankPoints>,
+    pub is_bank: bool,
     pub technical: Option<TechnicalScore>,
     pub newer_shorts: Option<ShortsSnapshot>,
     pub older_shorts: Option<ShortsSnapshot>,
@@ -60,36 +63,46 @@ pub(crate) fn load(
     };
     let empty = CompanyFiles::default();
     let files = index.company(code).unwrap_or(&empty);
-    let fundamental = latest::<FundamentalSnapshot>(
-        &files.fundamentals,
-        |snapshot| snapshot.instrument.code == code,
-        |snapshot| snapshot.fetched_at,
-    )
-    .and_then(|snapshot| {
-        let f = &snapshot.fundamentals;
-        let input = FundamentalRatioInput {
-            unit_multiplier: f.unit_multiplier,
-            revenue: f.revenue,
-            net_income_parent: f.net_income_parent,
-            operating_profit: f.operating_profit,
-            equity_parent: f.equity_parent,
-            assets: f.assets,
-            long_term_liabilities: f.long_term_liabilities,
-            short_term_liabilities: f.short_term_liabilities,
-            operating_cash_flow: f.operating_cash_flow,
-        };
-        let ratios = match fundamental_ratios::calculate(&input) {
-            Ok(ratios) => ratios,
-            Err(error) => {
-                eprintln!("{code}: {error}");
-                return None;
-            }
-        };
-        Some((
-            fundamental_points::score(ratios, gics.gics_sector_code),
-            snapshot,
-        ))
-    });
+    let is_bank = gics.is_bank();
+    let bank = if is_bank {
+        index.bank_score(code, as_of)
+    } else {
+        None
+    };
+    let fundamental = if is_bank {
+        None
+    } else {
+        latest::<FundamentalSnapshot>(
+            &files.fundamentals,
+            |snapshot| snapshot.instrument.code == code,
+            |snapshot| snapshot.fetched_at,
+        )
+        .and_then(|snapshot| {
+            let f = &snapshot.fundamentals;
+            let input = FundamentalRatioInput {
+                unit_multiplier: f.unit_multiplier,
+                revenue: f.revenue,
+                net_income_parent: f.net_income_parent,
+                operating_profit: f.operating_profit,
+                equity_parent: f.equity_parent,
+                assets: f.assets,
+                long_term_liabilities: f.long_term_liabilities,
+                short_term_liabilities: f.short_term_liabilities,
+                operating_cash_flow: f.operating_cash_flow,
+            };
+            let ratios = match fundamental_ratios::calculate(&input) {
+                Ok(ratios) => ratios,
+                Err(error) => {
+                    eprintln!("{code}: {error}");
+                    return None;
+                }
+            };
+            Some((
+                fundamental_points::score(ratios, gics.gics_sector_code),
+                snapshot,
+            ))
+        })
+    };
     let history = latest::<History>(
         &files.histories,
         |history| history.instrument.code == code,
@@ -138,9 +151,13 @@ pub(crate) fn load(
     candles.sort_by_key(|candle| candle.date);
     let shorts = ranking::company_shorts(&files.shorts, code);
     let (newer_shorts, older_shorts) = ranking::shorts_pair(&shorts, as_of);
-    let fundamental_score = fundamental
-        .as_ref()
-        .and_then(|(points, _)| points.fundamental_score);
+    let fundamental_score = if is_bank {
+        bank.as_ref().map(BankPoints::total)
+    } else {
+        fundamental
+            .as_ref()
+            .and_then(|(points, _)| points.fundamental_score)
+    };
     let technical_score = technical.as_ref().and_then(|score| score.technical_score);
     let sentiment_score = sentiment::score(older_shorts.as_ref(), newer_shorts.as_ref());
     let row = RankingRow {
@@ -154,6 +171,8 @@ pub(crate) fn load(
     Ok(Some(CompanyCard {
         row,
         fundamental,
+        bank,
+        is_bank,
         technical,
         newer_shorts,
         older_shorts,

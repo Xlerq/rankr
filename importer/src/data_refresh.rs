@@ -10,7 +10,7 @@ use anyhow::Result;
 use chrono::{NaiveDate, Utc};
 
 use crate::{
-    data_collect,
+    bank_collect, data_collect,
     history::YahooSymbolMap,
     shorts_collect,
     source::{GpwClient, KnfClient, YahooClient},
@@ -46,6 +46,17 @@ fn needs_refresh(kind: DataKind, latest: Option<NaiveDate>, today: NaiveDate) ->
 
 pub async fn refresh(directory: &Path) -> Result<()> {
     fs::create_dir_all(directory)?;
+    let (market, banks) = tokio::join!(
+        refresh_market_data(directory),
+        bank_collect::refresh(directory, Utc::now().date_naive()),
+    );
+    if let Err(error) = banks {
+        eprintln!("Bank fundamentals refresh: {error:#}");
+    }
+    market
+}
+
+async fn refresh_market_data(directory: &Path) -> Result<()> {
     let symbols = YahooSymbolMap::bundled()?;
     let gpw = GpwClient::new()?;
     let yahoo = YahooClient::new()?;

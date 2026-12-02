@@ -16,7 +16,7 @@ use serde::Deserialize;
 use crate::{
     company_archive::ArchiveIndex,
     model::ShortsSnapshot,
-    ranking::{RankingRow, rank_directory},
+    ranking::{RankingRow, rank_with_bank_reports},
     scorecard::{self, CompanyCard},
 };
 
@@ -60,10 +60,12 @@ pub async fn serve(directory: PathBuf) -> std::io::Result<()> {
 
 async fn index(State(state): State<PageState>) -> Result<Html<String>, (StatusCode, &'static str)> {
     let as_of = Utc::now().date_naive();
-    let ranking = tokio::task::spawn_blocking(move || rank_directory(&state.directory, as_of))
-        .await
-        .map_err(server_error)?
-        .map_err(server_error)?;
+    let ranking = tokio::task::spawn_blocking(move || {
+        rank_with_bank_reports(&state.directory, as_of, state.archives.bank_reports())
+    })
+    .await
+    .map_err(server_error)?
+    .map_err(server_error)?;
     for skipped in &ranking.skipped {
         eprintln!(
             "Skipped {}: {}",
@@ -312,18 +314,24 @@ fn render_company(card: &CompanyCard, as_of: NaiveDate) -> String {
         "Fundament",
         card.row.fundamental_score,
         &render_fundamental(card),
+        None,
     ));
     body.push_str(&band(
         "02",
         "Technika",
         card.row.technical_score,
         &render_technical(card),
+        None,
     ));
     body.push_str(&band(
         "03",
         "Sentyment",
         card.row.sentiment_score,
         &render_sentiment(card),
+        Some((
+            "sentiment",
+            "Porównuje sumę ujawnionych krótkich pozycji z bieżącego i poprzedniego tygodnia. Spadek sumy daje +1, wzrost daje −1, a brak zmiany daje 0. Data wskazuje moment odczytu rejestru.",
+        )),
     ));
     document(&format!("{} — wyniki", card.row.code), &body)
 }
@@ -333,6 +341,9 @@ fn render_chart(card: &CompanyCard, as_of: NaiveDate, codes: &[String]) -> Strin
     body.push_str(&global_links("/historia", Some(&card.row.code)));
     body.push_str(&company_selector("/historia", &card.row.code, codes));
     body.push_str("<p class=\"view-guide\">Domyślnie widzisz trzy ostatnie miesiące dostępnych danych. Kursor pokazuje cenę i datę sesji. Przeciągnij wykres, aby go przesunąć. Ctrl + kółko myszy zmienia powiększenie.</p>");
+    if card.is_bank {
+        body.push_str("<p class=\"view-guide\">Dla starszych zapisów fundament banku przeliczono z raportów dostępnych w danym dniu. Technika i sentyment pochodzą z zapisanego rankingu.</p>");
+    }
     body.push_str(&crate::charts::render(
         &card.candles,
         &card.currency,
@@ -483,26 +494,65 @@ fn signed_change(value: Option<Decimal>, suffix: &str) -> String {
     format!("<span class=\"knf-value {class}\">{sign}{magnitude}{suffix}</span>")
 }
 
-fn band(number: &str, title: &str, points: Option<i8>, components: &str) -> String {
+fn band(
+    number: &str,
+    title: &str,
+    points: Option<i8>,
+    components: &str,
+    help: Option<(&str, &str)>,
+) -> String {
+    let help = help
+        .map(|(key, text)| metric_help(key, title, text))
+        .unwrap_or_default();
     format!(
         r#"<section class="band"><header class="band-heading"><span class="band-number">{number}</span>
-<h2>{title}</h2>{}</header><div class="components">{components}</div></section>"#,
+<div class="metric-title"><h2>{title}</h2>{help}</div>{}</header><div class="components">{components}</div></section>"#,
         score(points, true)
     )
 }
 
+fn metric_help(key: &str, title: &str, text: &str) -> String {
+    format!(
+        r#"<span class="metric-help"><button class="metric-help-button" type="button" aria-label="{} — objaśnienie" aria-describedby="help-{key}"><span aria-hidden="true">i</span></button><span class="metric-tooltip" role="tooltip" id="help-{key}">{}</span></span>"#,
+        escape(title),
+        escape(text),
+    )
+}
+
+fn card_metric(
+    (key, title, help): (&str, &str, &str),
+    points: Option<i8>,
+    details: &str,
+) -> String {
+    format!(
+        r#"<article class="metric" data-metric="{key}"><div class="metric-heading"><div class="metric-title"><h3>{title}</h3>{}</div>{}</div><dl>{details}</dl></article>"#,
+        metric_help(key, title, help),
+        score(points, true),
+    )
+}
+
 fn render_fundamental(card: &CompanyCard) -> String {
+    if card.is_bank {
+        return card
+            .bank
+            .as_ref()
+            .map(render_bank_fundamental)
+            .unwrap_or_default();
+    }
     let Some((p, snapshot)) = &card.fundamental else {
         return String::new();
     };
     let f = &snapshot.fundamentals;
     let unit = format!("{} × {}", f.currency, f.unit_multiplier);
     let mut body = String::new();
-    // This is the same Financials template selected by fundamental_points::score.
+    // The remaining Financials companies use the equity ratio.
     if card.row.gics_sector != "Financials" {
         body.push_str(&metric(
-            "Marża netto",
-            "net_margin",
+            (
+                "net_margin",
+                "Marża netto",
+                "Pokazuje, ile z każdych 100 zł przychodów zostaje spółce jako zysk po kosztach i podatkach.",
+            ),
             p.net_margin_points,
             p.ratios.net_margin,
             true,
@@ -513,8 +563,11 @@ fn render_fundamental(card: &CompanyCard) -> String {
             ],
         ));
         body.push_str(&metric(
-            "Marża operacyjna",
-            "operating_margin",
+            (
+                "operating_margin",
+                "Marża operacyjna",
+                "Pokazuje, ile z każdych 100 zł przychodów zostaje po kosztach działalności operacyjnej, przed odsetkami i podatkiem dochodowym.",
+            ),
             p.operating_margin_points,
             p.ratios.operating_margin,
             true,
@@ -526,8 +579,11 @@ fn render_fundamental(card: &CompanyCard) -> String {
         ));
     }
     body.push_str(&metric(
-        "Kapitał",
-        "equity_ratio",
+        (
+            "equity_ratio",
+            "Kapitał",
+            "Udział kapitału własnego w aktywach. Pokazuje, jaka część majątku spółki jest finansowana kapitałem własnym.",
+        ),
         p.equity_ratio_points,
         p.ratios.equity_ratio,
         true,
@@ -539,8 +595,11 @@ fn render_fundamental(card: &CompanyCard) -> String {
     ));
     if card.row.gics_sector != "Financials" {
         body.push_str(&metric(
-            "Dług",
-            "debt_to_equity",
+            (
+                "debt_to_equity",
+                "Dług",
+                "Pokazuje, ile złotych zobowiązań długoterminowych i krótkoterminowych przypada na 1 zł kapitału własnego.",
+            ),
             p.debt_to_equity_points,
             p.ratios.debt_to_equity,
             false,
@@ -552,8 +611,11 @@ fn render_fundamental(card: &CompanyCard) -> String {
             ],
         ));
         body.push_str(&metric(
-            "Gotówka",
-            "ocf_to_net_income",
+            (
+                "ocf_to_net_income",
+                "Gotówka",
+                "Porównuje gotówkę wypracowaną w działalności operacyjnej z wykazanym zyskiem netto. Wynik 1 oznacza 1 zł gotówki na 1 zł zysku.",
+            ),
             p.ocf_to_net_income_points,
             p.ratios.ocf_to_net_income,
             false,
@@ -567,9 +629,75 @@ fn render_fundamental(card: &CompanyCard) -> String {
     body
 }
 
+fn render_bank_fundamental(bank: &crate::bank_fundamentals::BankPoints) -> String {
+    let report = &bank.report;
+    let labels = [
+        (
+            "roe_ttm",
+            "Zwrot z kapitału (ROE)",
+            "Ile zysku bank wypracował w ciągu ostatnich 12 miesięcy na każde 100 zł średniego kapitału własnego.",
+        ),
+        (
+            "npl",
+            "Kredyty niepracujące (NPL)",
+            "Pokazuje, ile z każdych 100 zł pożyczonych przez bank przypada na kredyty z poważnymi problemami ze spłatą.",
+        ),
+        (
+            "cet1_headroom",
+            "Nadwyżka kapitału CET1",
+            "CET1 to podstawowy kapitał banku służący do pokrywania strat. Nadwyżka pokazuje, o ile punktów procentowych wskaźnik CET1 przekracza wymagane minimum.",
+        ),
+        (
+            "cost_income",
+            "Koszty do dochodów (C/I)",
+            "Ile z każdych 100 zł dochodu banku pochłaniają koszty działania. Niższa wartość oznacza, że bank wydaje mniejszą część dochodów na bieżącą działalność.",
+        ),
+    ];
+    let percent = |value: Decimal| format!("{}%", card_decimal(Some(value), false));
+    let amount = |value: Decimal| format!("{} mln PLN", card_decimal(Some(value), false));
+    let mut body = String::new();
+    for (index, (heading, metric)) in labels.into_iter().zip(bank.metrics).enumerate() {
+        let value = |value| {
+            if index == 2 {
+                format!("{} p.p.", card_decimal(Some(value), false))
+            } else {
+                percent(value)
+            }
+        };
+        let mut details = datum("Wskaźnik", &value(metric.value_pct));
+        details.push_str(&datum("Mediana banków", &value(metric.median_pct)));
+        details.push_str(&datum(
+            "Koniec kwartału",
+            &report.quarter_end.format("%d.%m.%Y").to_string(),
+        ));
+        match index {
+            0 => {
+                details.push_str(&datum(
+                    "Zysk netto za 12 miesięcy",
+                    &amount(report.net_income_ttm_pln_m),
+                ));
+                details.push_str(&datum(
+                    "Kapitał na koniec kwartału",
+                    &amount(report.equity_pln_m),
+                ));
+                details.push_str(&datum(
+                    "Kapitał rok wcześniej",
+                    &amount(report.equity_year_ago_pln_m),
+                ));
+            }
+            2 => {
+                details.push_str(&datum("CET1", &percent(report.cet1_pct)));
+                details.push_str(&datum("Wymóg CET1", &percent(report.required_cet1_pct)));
+            }
+            _ => {}
+        }
+        body.push_str(&card_metric(heading, Some(metric.points), &details));
+    }
+    body
+}
+
 fn metric(
-    title: &str,
-    key: &str,
+    heading: (&str, &str, &str),
     points: Option<i8>,
     ratio: Option<Decimal>,
     percent: bool,
@@ -580,15 +708,11 @@ fn metric(
     for (label, value) in amounts {
         details.push_str(&datum(
             &format!("{label} ({unit})"),
-            &decimal(*value, false),
+            &card_decimal(*value, false),
         ));
     }
-    details.push_str(&datum(key, &decimal(ratio, percent)));
-    format!(
-        r#"<article class="metric" data-metric="{key}"><div class="metric-heading"><h3>{title}</h3>{}</div>
-<dl>{details}</dl></article>"#,
-        score(points, true)
-    )
+    details.push_str(&datum(heading.0, &card_decimal(ratio, percent)));
+    card_metric(heading, points, &details)
 }
 
 fn render_technical(card: &CompanyCard) -> String {
@@ -596,17 +720,34 @@ fn render_technical(card: &CompanyCard) -> String {
         return String::new();
     };
     let e = &t.explanation;
-    format!(
-        r#"<article class="metric" data-metric="seasonality_points"><div class="metric-heading"><h3>Sezonowość</h3>{}</div><dl>{}{}</dl></article>
-<article class="metric" data-metric="trend_points"><div class="metric-heading"><h3>Trend SMA200</h3>{}</div><dl>{}{}{}</dl></article>"#,
-        score(t.seasonality_points, true),
-        datum("Średni zwrot R", &decimal(e.r, true)),
-        datum("Liczba lat", &e.years.to_string()),
-        score(Some(t.trend_points), true),
-        datum("Ostatni close", &decimal(e.close, false)),
-        datum("SMA200", &decimal(e.sma200, false)),
-        datum("Odchylenie d", &decimal(e.d, true))
-    )
+    let mut body = card_metric(
+        (
+            "seasonality_points",
+            "Sezonowość",
+            "Średnia zmiana ceny w tym samym miesiącu w poprzednich latach. Liczba lat mówi, ile zakończonych miesięcy weszło do obliczenia.",
+        ),
+        t.seasonality_points,
+        &[
+            datum("Średni zwrot R", &card_decimal(e.r, true)),
+            datum("Liczba lat", &e.years.to_string()),
+        ]
+        .concat(),
+    );
+    body.push_str(&card_metric(
+        (
+            "trend_points",
+            "Trend SMA200",
+            "SMA200 to średnia cen zamknięcia z ostatnich 200 sesji. Odchylenie pokazuje, jak daleko od tej średniej leży ostatnia cena zamknięcia.",
+        ),
+        Some(t.trend_points),
+        &[
+            datum("Ostatnie zamknięcie", &card_decimal(e.close, false)),
+            datum("SMA200", &card_decimal(e.sma200, false)),
+            datum("Odchylenie d", &card_decimal(e.d, true)),
+        ]
+        .concat(),
+    ));
+    body
 }
 
 fn render_sentiment(card: &CompanyCard) -> String {
@@ -617,13 +758,13 @@ fn render_sentiment(card: &CompanyCard) -> String {
     ] {
         let value = snapshot
             .as_ref()
-            .map(|snapshot| format!("{}%", decimal(Some(short_total(snapshot)), false)))
+            .map(|snapshot| format!("{}%", card_decimal(Some(short_total(snapshot)), false)))
             .unwrap_or_default();
         body.push_str(&datum(label, &value));
         if let Some(snapshot) = snapshot {
             body.push_str(&datum(
                 "Data odczytu UTC",
-                &snapshot.fetched_at.to_rfc3339(),
+                &snapshot.fetched_at.format("%d.%m.%Y, %H:%M").to_string(),
             ));
         }
     }
@@ -648,6 +789,14 @@ fn datum(label: &str, value: &str) -> String {
 }
 
 fn decimal(value: Option<Decimal>, percent: bool) -> String {
+    format_decimal(value, percent, 4)
+}
+
+fn card_decimal(value: Option<Decimal>, percent: bool) -> String {
+    format_decimal(value, percent, 2).replace('.', ",")
+}
+
+fn format_decimal(value: Option<Decimal>, percent: bool, places: u32) -> String {
     value
         .and_then(|value| {
             if percent {
@@ -659,7 +808,7 @@ fn decimal(value: Option<Decimal>, percent: bool) -> String {
         .map(|value| {
             format!(
                 "{}{}",
-                value.round_dp(4).normalize(),
+                value.round_dp(places).normalize(),
                 if percent { "%" } else { "" }
             )
         })

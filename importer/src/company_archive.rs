@@ -10,7 +10,12 @@ use std::{
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::Deserialize;
 
-use crate::archive::find_files;
+use crate::{
+    archive::find_files,
+    bank_fundamentals::{BankPoints, BankReports},
+    fundamental_points_table::gics_map,
+    ranking::combine_scores,
+};
 
 #[derive(Clone, Debug)]
 pub(crate) struct SavedScore {
@@ -26,9 +31,9 @@ pub(crate) struct CompanyFiles {
     pub scores: Vec<SavedScore>,
 }
 
-#[derive(Default)]
 pub(crate) struct ArchiveIndex {
     companies: BTreeMap<String, CompanyFiles>,
+    banks: BankReports,
 }
 
 #[derive(Deserialize)]
@@ -44,7 +49,11 @@ struct Identity {
 
 impl ArchiveIndex {
     pub fn read(directory: &Path) -> io::Result<Self> {
-        let mut index = Self::default();
+        let classifications = gics_map().map_err(io::Error::other)?;
+        let mut index = Self {
+            companies: BTreeMap::new(),
+            banks: BankReports::load(directory, &classifications).map_err(io::Error::other)?,
+        };
         for name in ["fundamentals.json", "history.json", "shorts.json"] {
             let mut paths = find_files(directory, name, &mut Vec::new())?;
             paths.sort();
@@ -74,21 +83,33 @@ impl ArchiveIndex {
         self.companies.get(code)
     }
 
+    pub fn bank_score(&self, code: &str, as_of: NaiveDate) -> Option<BankPoints> {
+        self.banks.scores(as_of).remove(code)
+    }
+
+    pub fn bank_reports(&self) -> &BankReports {
+        &self.banks
+    }
+
     fn read_scores(&mut self, directory: &Path) -> io::Result<()> {
         #[derive(Deserialize)]
         struct Row {
             code: String,
             final_score: Option<i8>,
+            technical_score: Option<i8>,
+            sentiment_score: Option<i8>,
         }
         #[derive(Deserialize)]
         struct Snapshot {
             computed_at: DateTime<Utc>,
             as_of: NaiveDate,
+            scoring_version: Option<String>,
             rows: Vec<Row>,
         }
         let mut paths = find_files(directory, "ranking.json", &mut Vec::new())?;
         paths.sort();
         let mut daily = BTreeMap::<(String, NaiveDate), (DateTime<Utc>, Option<i8>)>::new();
+        let mut bank_scores = BTreeMap::new();
         for path in paths {
             let snapshot: Snapshot = match read_json(&path) {
                 Ok(snapshot) => snapshot,
@@ -97,14 +118,35 @@ impl ArchiveIndex {
                     continue;
                 }
             };
+            let reconstructed = if matches!(
+                snapshot.scoring_version.as_deref(),
+                Some("v1" | "v2-weekly-sentiment")
+            ) {
+                Some(
+                    bank_scores
+                        .entry(snapshot.as_of)
+                        .or_insert_with(|| self.banks.scores(snapshot.as_of)),
+                )
+            } else {
+                None
+            };
             for row in snapshot.rows {
+                // Reuse the two historical family scores. The original snapshots stay intact.
+                let score = if let Some(bank) = reconstructed
+                    .as_ref()
+                    .and_then(|banks| banks.get(&row.code))
+                {
+                    combine_scores(Some(bank.total()), row.technical_score, row.sentiment_score)
+                } else {
+                    row.final_score
+                };
                 let entry = daily
                     .entry((row.code, snapshot.as_of))
-                    .or_insert((snapshot.computed_at, row.final_score));
+                    .or_insert((snapshot.computed_at, score));
                 // Multiple runs on one UTC day: display that day's latest saved observation.
                 // A later null replaces an earlier score; it must not become a zero bar.
                 if snapshot.computed_at > entry.0 {
-                    *entry = (snapshot.computed_at, row.final_score);
+                    *entry = (snapshot.computed_at, score);
                 }
             }
         }

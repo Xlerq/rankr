@@ -8,9 +8,11 @@ description = "Refresh WIG20 data and show the local three-family ranking"
 [dependencies]
 anyhow = "1"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query"] }
+calamine = { version = "0.39", features = ["dates"] }
 chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
 csv = "1.4"
+regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "charset", "query", "form"] }
 # Both serde features are required: exact JSON numbers, without conversion through f64.
 rust_decimal = { version = "1.43", default-features = false, features = ["serde-float", "serde-arbitrary-precision", "std"] }
