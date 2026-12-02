@@ -1103,7 +1103,7 @@ fn history_has_interaction_controls_and_keeps_missing_scores_out_of_the_chart() 
     );
     company.saved_scores = [
         ("2026-09-04", None),
-        ("2026-09-05", Some(3)),
+        ("2026-09-05", Some(1)),
         ("2026-09-11", None),
         ("2026-09-15", Some(0)),
         ("2026-09-18", Some(-2)),
@@ -1122,7 +1122,21 @@ fn history_has_interaction_controls_and_keeps_missing_scores_out_of_the_chart() 
         .next()
         .unwrap();
     assert_eq!(panel.value().attr("data-first-score"), Some("2026-09-05"));
+    let svg = panel
+        .select(&Selector::parse("svg").unwrap())
+        .next()
+        .unwrap();
+    assert_eq!(svg.value().attr("data-quarter-start"), Some("2026-06-18"));
     assert_eq!(text(&html, ".chart-controls [data-range]").len(), 4);
+    assert_eq!(
+        text(&html, ".score-chart .axis-label"),
+        ["−7", "−7", "0", "0", "+7", "+7"]
+    );
+    let one_point = svg
+        .select(&Selector::parse(".score-bar[data-score='1']").unwrap())
+        .next()
+        .unwrap();
+    assert_eq!(one_point.value().attr("height"), Some("6.00"));
     assert_eq!(text(&html, ".score-chart [data-score]").len(), 3);
     assert!(text(&html, ".score-chart [data-date='2026-09-11']").is_empty());
     assert_eq!(text(&html, ".view-guide").len(), 1);

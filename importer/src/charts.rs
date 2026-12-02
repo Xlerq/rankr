@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeSet, fmt::Write};
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Months, NaiveDate, Utc};
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 
 use crate::{company_archive::SavedScore, page::escape, seasonality::Seasonality};
@@ -29,6 +29,7 @@ const PRICE_TOP: f64 = 36.0;
 const PRICE_BOTTOM: f64 = 336.0;
 const SCORE_TOP: f64 = 386.0;
 const SCORE_BOTTOM: f64 = 470.0;
+const SCORE_REFERENCE_LIMIT: f64 = 7.0;
 
 /// One slot per observed date. Closed-market days without a score take no space.
 /// A score recorded without a candle keeps its own date; it is never moved to a session.
@@ -99,15 +100,13 @@ pub(crate) fn render(candles: &[OhlcCandle], currency: &str, scores: &[SavedScor
             .chain(scores.iter().filter(|s| s.score.is_some()).map(|s| s.date)),
     ) {
         html.push_str(r#"<div class="chart-controls" hidden aria-label="Zakres historii">
-<button type="button" data-range="scores">Od pierwszej oceny</button><button type="button" data-range="90">3 mies.</button><button type="button" data-range="365">Rok</button><button type="button" data-range="all">Całość</button>
+<button type="button" data-range="scores">Od pierwszej oceny</button><button type="button" data-range="quarter">3 mies.</button><button type="button" data-range="365">Rok</button><button type="button" data-range="all">Całość</button>
 <button type="button" data-zoom="0.5" aria-label="Powiększ wykres">+</button><button type="button" data-zoom="2" aria-label="Pomniejsz wykres">−</button>
 <button type="button" data-pan="-0.5" aria-label="Wcześniej">←</button><button type="button" data-pan="0.5" aria-label="Później">→</button>
 <details class="chart-dates"><summary>Daty</summary><div><label>Od <input type="date" data-from></label><label>Do <input type="date" data-to></label><button type="button" data-apply>Pokaż</button></div></details><output class="chart-range" data-range-label></output></div>"#);
-        let end = axis.dates.last().unwrap();
-        let attrs = format!(
-            "data-domain-start=\"{}\" data-domain-end=\"{end}\" tabindex=\"0\"",
-            axis.dates[0]
-        );
+        let end = *axis.dates.last().unwrap();
+        let quarter_start = end.checked_sub_months(Months::new(3)).unwrap_or(end);
+        let attrs = format!("data-quarter-start=\"{quarter_start}\" tabindex=\"0\"");
         let mut svg = svg_start("price-score-chart", "Cena i zapisane wyniki", 520.0, &attrs);
         let _ = write!(
             svg,
@@ -210,34 +209,21 @@ fn draw_scores(svg: &mut String, scores: &[SavedScore], axis: &DateAxis) {
     if scores.iter().all(|score| score.score.is_none()) {
         return;
     }
-    let min = scores
+    // Keep a consistent reference across ranges. A historical value beyond the
+    // reference still gets its true height instead of being clipped.
+    let limit = scores
         .iter()
         .filter_map(|s| s.score)
-        .min()
-        .unwrap_or(0)
-        .min(0);
-    let max = scores
-        .iter()
-        .filter_map(|s| s.score)
-        .max()
-        .unwrap_or(0)
-        .max(0);
-    let (min, max) = if min == max {
-        (-1.0, 1.0)
-    } else {
-        (f64::from(min), f64::from(max))
-    };
-    let scale = (SCORE_BOTTOM - SCORE_TOP) / (max - min);
-    let middle = SCORE_TOP + max * scale;
-    for (index, value) in [min, 0.0, max].into_iter().enumerate() {
-        let hidden = index == 1 && (min == 0.0 || max == 0.0);
-        let _ = write!(
-            svg,
-            "<g class=\"score-tick\" style=\"{}\">",
-            if hidden { "display:none" } else { "" }
-        );
-        horizontal_tick(svg, middle - value * scale, &format!("{value:.0}"));
-        svg.push_str("</g>");
+        .map(|value| f64::from(value).abs())
+        .fold(SCORE_REFERENCE_LIMIT, f64::max);
+    let scale = (SCORE_BOTTOM - SCORE_TOP) / (2.0 * limit);
+    let middle = (SCORE_TOP + SCORE_BOTTOM) / 2.0;
+    for (value, label) in [
+        (-limit, format!("−{limit:.0}")),
+        (0.0, "0".into()),
+        (limit, format!("+{limit:.0}")),
+    ] {
+        horizontal_tick(svg, middle - value * scale, &label);
     }
     for saved in scores {
         let Some(value) = saved.score else { continue };

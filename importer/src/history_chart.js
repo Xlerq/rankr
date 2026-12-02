@@ -59,7 +59,6 @@
         const candleByDay = new Map(candles.map(candle => [candle.day, candle]));
         const scoreByDay = new Map(scores.map(score => [score.day, score.value]));
         const priceTicks = Array.from(svg.querySelectorAll(".price-chart .grid-line"));
-        const scoreTicks = Array.from(svg.querySelectorAll(".score-tick"));
         const timeLabels = Array.from(svg.querySelectorAll(".time-axis text"));
         const from = panel.querySelector("[data-from]");
         const to = panel.querySelector("[data-to]");
@@ -67,7 +66,8 @@
         const cursor = svg.querySelector(".chart-cursor");
         const percent = value => value.toFixed(6) + "%";
         const lastDay = dates.at(-1);
-        let range = rangeForDates(dates, Number.isFinite(first) ? first : lastDay - 364, lastDay) || domain;
+        const quarter = rangeForDates(dates, parseDay(svg.dataset.quarterStart), lastDay) || domain;
+        let range = quarter;
         let drag = null;
 
         function ticks(nodes, values, visible) {
@@ -100,34 +100,19 @@
                 candle.body.setAttribute("height", Math.max(1, Math.abs(y(candle.open) - y(candle.close))));
             }
             ticks(priceTicks, priceTicks.map((_, i) => (top - i / 4 * (top - bottom)).toFixed(2)), visible.length > 0);
-            const visibleScores = scores.filter(score => inside(score.index, range));
-            let minScore = 0, maxScore = 0;
-            for (const score of visibleScores) { minScore = Math.min(minScore, score.value); maxScore = Math.max(maxScore, score.value); }
-            if (minScore === maxScore) { minScore = -1; maxScore = 1; }
-            const scoreY = value => 386 + (maxScore - value) / (maxScore - minScore) * 84;
-            const baseline = scoreY(0);
+            // Only horizontal geometry changes. Rust drew all scores on the same vertical scale.
             const barWidth = Math.min(88 / span(range) * 0.65, 1.2);
             for (const score of scores) {
                 const show = inside(score.index, range);
                 score.node.style.display = show ? "" : "none";
                 if (!show) continue;
-                const x = xForIndex(score.index, range), y = scoreY(score.value);
+                const x = xForIndex(score.index, range);
                 if (score.value === 0) {
                     score.node.setAttribute("x1", percent(x - barWidth / 2)); score.node.setAttribute("x2", percent(x + barWidth / 2));
-                    score.node.setAttribute("y1", baseline); score.node.setAttribute("y2", baseline);
                 } else {
                     score.node.setAttribute("x", percent(x - barWidth / 2)); score.node.setAttribute("width", percent(barWidth));
-                    score.node.setAttribute("y", Math.min(baseline, y)); score.node.setAttribute("height", Math.abs(y - baseline));
                 }
             }
-            scoreTicks.forEach((group, index) => {
-                const value = [minScore, 0, maxScore][index];
-                group.style.display = visibleScores.length && !(index === 1 && (minScore === 0 || maxScore === 0)) ? "" : "none";
-                const y = scoreY(value);
-                const line = group.querySelector("line");
-                line.setAttribute("y1", y); line.setAttribute("y2", y);
-                group.querySelectorAll("text").forEach(label => { label.textContent = value; label.setAttribute("y", y + 5); });
-            });
             const count = Math.min(timeLabels.length, span(range), 6);
             timeLabels.forEach((label, index) => {
                 label.style.display = index < count ? "" : "none";
@@ -164,7 +149,12 @@
         from.addEventListener("input", () => from.setCustomValidity(""));
         panel.querySelectorAll("[data-range]").forEach(button => button.addEventListener("click", () => {
             const choice = button.dataset.range;
-            draw(choice === "all" ? domain : rangeForDates(dates, choice === "scores" ? (Number.isFinite(first) ? first : dates[0]) : lastDay - Number(choice) + 1, lastDay));
+            if (choice === "all") draw(domain);
+            else if (choice === "quarter") draw(quarter);
+            else {
+                const start = choice === "scores" ? (Number.isFinite(first) ? first : dates[0]) : lastDay - 364;
+                draw(rangeForDates(dates, start, lastDay));
+            }
         }));
         panel.querySelectorAll("[data-zoom]").forEach(button => button.addEventListener("click", () => draw(zoomWindow(range, domain, Number(button.dataset.zoom)))));
         panel.querySelectorAll("[data-pan]").forEach(button => button.addEventListener("click", () => draw(panWindow(range, domain, Math.round(span(range) * Number(button.dataset.pan)) || Math.sign(Number(button.dataset.pan))))));
@@ -195,5 +185,9 @@
         draw(range); panel.querySelector(".chart-controls").hidden = false;
     }
     if (typeof module !== "undefined" && module.exports) module.exports = { clampWindow, zoomWindow, panWindow, xForIndex, observedDates, rangeForDates, parseDay, iso };
-    if (typeof document !== "undefined") document.querySelectorAll("[data-history-chart]").forEach(mount);
+    if (typeof document !== "undefined") {
+        const select = document.querySelector('.company-selector[action="/historia"] select');
+        select?.addEventListener("change", () => select.form.requestSubmit());
+        document.querySelectorAll("[data-history-chart]").forEach(mount);
+    }
 })();
