@@ -75,13 +75,8 @@ async fn chart_ui_wasm() -> impl IntoResponse {
 }
 
 pub async fn serve(directory: PathBuf, offline: bool) -> std::io::Result<()> {
-    let database = if offline {
-        None
-    } else {
-        crate::surreal::RankingDatabase::from_env().map_err(std::io::Error::other)?
-    };
-    let (mut archives, rankings) = tokio::task::spawn_blocking(move || {
-        let (archives, mut rankings) = ArchiveIndex::scan(&directory)?;
+    let (archives, latest_date) = tokio::task::spawn_blocking(move || {
+        let (mut archives, mut rankings) = ArchiveIndex::scan(&directory)?;
         if !offline {
             match archive_index(&directory, &archives, Utc::now()) {
                 Ok(Some(path)) => {
@@ -92,23 +87,10 @@ pub async fn serve(directory: PathBuf, offline: bool) -> std::io::Result<()> {
                 Err(error) => eprintln!("Ranking history error: {error:#}"),
             }
         }
-        Ok::<_, std::io::Error>((archives, rankings))
+        let latest_date = archives.load_scores(&directory, rankings);
+        Ok::<_, std::io::Error>((archives, latest_date))
     })
     .await??;
-    let (archives, latest_date) = if let Some(database) = database {
-        let snapshots = database.sync(rankings).await.map_err(|error| {
-            std::io::Error::other(format!("Ranking history in SurrealDB: {error:#}"))
-        })?;
-        eprintln!("Ranking history loaded from SurrealDB");
-        let latest_date = archives.load_snapshots(snapshots);
-        (archives, latest_date)
-    } else {
-        tokio::task::spawn_blocking(move || {
-            let latest_date = archives.load_scores(rankings);
-            (archives, latest_date)
-        })
-        .await?
-    };
     let archive_date = if offline {
         Some(latest_date.ok_or_else(|| {
             std::io::Error::other("offline mode requires a saved ranking in the archive")
@@ -169,10 +151,9 @@ struct CompanyQuery {
 
 fn selected_code(
     state: &PageState,
-    query: CompanyQuery,
+    company: Option<String>,
 ) -> Result<String, (StatusCode, &'static str)> {
-    let code = query
-        .spolka
+    let code = company
         .filter(|code| !code.trim().is_empty())
         .map(|code| code.trim().to_ascii_uppercase())
         .or_else(|| {
@@ -202,7 +183,7 @@ async fn history(
     State(state): State<PageState>,
     Query(query): Query<CompanyQuery>,
 ) -> Result<Html<String>, (StatusCode, &'static str)> {
-    let code = selected_code(&state, query)?;
+    let code = selected_code(&state, query.spolka)?;
     let codes = state.company_codes.clone();
     let (card, _) = company_data(state, code).await?;
     Ok(Html(render_chart(&card, &codes)))
@@ -212,7 +193,7 @@ async fn seasonality(
     State(state): State<PageState>,
     Query(query): Query<CompanyQuery>,
 ) -> Result<Html<String>, (StatusCode, &'static str)> {
-    let code = selected_code(&state, query)?;
+    let code = selected_code(&state, query.spolka)?;
     let codes = state.company_codes.clone();
     let (card, as_of) = company_data(state, code).await?;
     Ok(Html(
@@ -403,9 +384,7 @@ fn render_chart(card: &CompanyCard, codes: &[String]) -> String {
     body.push_str(&global_links("/historia", Some(&card.scores.row.code)));
     body.push_str(&company_selector("/historia", &card.scores.row.code, codes));
     body.push_str("<p class=\"view-guide\">Domyślnie widzisz trzy ostatnie miesiące dostępnych danych. Kursor pokazuje cenę i datę sesji. Przeciągnij wykres, aby go przesunąć. Ctrl + kółko myszy zmienia powiększenie.</p>");
-    if card.scores.is_bank {
-        body.push_str("<p class=\"view-guide\">Dla starszych zapisów fundament banku przeliczono z raportów dostępnych w danym dniu. Technika i sentyment pochodzą z zapisanego rankingu.</p>");
-    }
+    body.push_str("<p class=\"view-guide\">Wyniki są liczone według obecnych zasad. Starsze punkty odtworzono z dostępnych danych. Słupek pojawia się, gdy dostępne są wszystkie składowe.</p>");
     body.push_str(&crate::charts::render(
         &card.candles,
         &card.currency,
@@ -597,7 +576,7 @@ fn metric_help(key: &str, title: &str, text: &str) -> String {
 
 fn card_metric((key, title, help): (&str, &str, &str), points: String, details: &str) -> String {
     format!(
-        r#"<article class="metric" data-metric="{key}"><div class="metric-heading"><div class="metric-title"><h3>{title}</h3>{}</div>{points}</div><dl>{details}</dl></article>"#,
+        r#"<article class="metric" data-metric="{key}"><div class="metric-heading"><div class="metric-title"><h3>{title}</h3>{}</div>{points}</div>{details}</article>"#,
         metric_help(key, title, help),
     )
 }
@@ -612,13 +591,33 @@ fn fundamental_metric_points(points: Option<i8>) -> String {
     format!("<span class=\"score {class}\">{label}</span>")
 }
 
+fn fundamental_metric(
+    heading: (&str, &str, &str),
+    points: Option<i8>,
+    amounts: &str,
+    comparison: &str,
+) -> String {
+    let amounts = if amounts.is_empty() {
+        String::new()
+    } else {
+        format!(r#"<dl class="fundamental-inputs">{amounts}</dl>"#)
+    };
+    card_metric(
+        heading,
+        fundamental_metric_points(points),
+        &format!(
+            r#"<div class="fundamental-values">{amounts}<dl class="fundamental-comparison">{comparison}</dl></div>"#
+        ),
+    )
+}
+
 fn render_fundamental(card: &CompanyCard) -> String {
     if card.scores.is_bank {
         return card
             .scores
             .bank
             .as_ref()
-            .map(|bank| render_bank_fundamental(bank, card.scores.gics_group))
+            .map(render_bank_fundamental)
             .unwrap_or_default();
     }
     let Some((p, snapshot)) = &card.scores.fundamental else {
@@ -633,20 +632,7 @@ fn render_fundamental(card: &CompanyCard) -> String {
     ] = p.industry_averages;
     let f = &snapshot.fundamentals;
     let unit = format!("{} × {}", f.currency, f.unit_multiplier);
-    let mut body = format!(
-        "<dl class=\"report-meta\">{}</dl>",
-        [
-            datum("Okres raportu", &f.report_period),
-            datum(
-                "Data odczytu UTC",
-                &snapshot.fetched_at.format("%d.%m.%Y, %H:%M").to_string()
-            ),
-        ]
-        .concat(),
-    );
-    if p.industry_averages.iter().any(Option::is_some) {
-        body.push_str(&fundamental_benchmark(card.scores.gics_group));
-    }
+    let mut body = String::new();
     // The remaining Financials companies use the equity ratio.
     if card.scores.row.gics_sector != "Financials" {
         body.push_str(&metric(
@@ -736,11 +722,7 @@ fn render_fundamental(card: &CompanyCard) -> String {
     body
 }
 
-fn fundamental_benchmark(group: u16) -> String {
-    format!("<p class=\"fundamental-benchmark\">Grupa GICS {group}</p>")
-}
-
-fn render_bank_fundamental(bank: &crate::bank_fundamentals::BankPoints, group: u16) -> String {
+fn render_bank_fundamental(bank: &crate::bank_fundamentals::BankPoints) -> String {
     let report = &bank.report;
     let labels = [
         (
@@ -766,23 +748,7 @@ fn render_bank_fundamental(bank: &crate::bank_fundamentals::BankPoints, group: u
     ];
     let percent = |value: Decimal| format!("{}%", card_decimal(Some(value), false));
     let amount = |value: Decimal| format!("{} mln PLN", card_decimal(Some(value), false));
-    let mut body = format!(
-        r#"<dl class="report-meta">{}</dl>"#,
-        [
-            datum(
-                "Koniec kwartału",
-                &report.quarter_end.format("%d.%m.%Y").to_string()
-            ),
-            datum(
-                "Data publikacji",
-                &report.published.format("%d.%m.%Y").to_string()
-            ),
-        ]
-        .concat(),
-    );
-    if bank.uses_industry_averages {
-        body.push_str(&fundamental_benchmark(group));
-    }
+    let mut body = String::new();
     for (index, (heading, metric)) in labels.into_iter().zip(bank.metrics).enumerate() {
         let value = |value| {
             if index == 2 {
@@ -791,38 +757,41 @@ fn render_bank_fundamental(bank: &crate::bank_fundamentals::BankPoints, group: u
                 percent(value)
             }
         };
-        let mut details = datum("Wskaźnik", &value(metric.value_pct));
         let label = if bank.uses_industry_averages {
             "Średnia w branży"
         } else {
             "Mediana banków"
         };
-        details.push_str(&datum(label, &value(metric.reference_pct)));
-        match index {
-            0 => {
-                details.push_str(&datum(
+        let comparison = [
+            datum("Wskaźnik", &value(metric.value_pct)),
+            datum(label, &value(metric.reference_pct)),
+        ]
+        .concat();
+        let amounts = match index {
+            0 => [
+                datum(
                     "Zysk netto za 12 miesięcy",
                     &amount(report.net_income_ttm_pln_m),
-                ));
-                details.push_str(&datum(
-                    "Kapitał na koniec kwartału",
-                    &amount(report.equity_pln_m),
-                ));
-                details.push_str(&datum(
+                ),
+                datum("Kapitał na koniec kwartału", &amount(report.equity_pln_m)),
+                datum(
                     "Kapitał rok wcześniej",
                     &amount(report.equity_year_ago_pln_m),
-                ));
-            }
-            2 => {
-                details.push_str(&datum("CET1", &percent(report.cet1_pct)));
-                details.push_str(&datum("Wymóg CET1", &percent(report.required_cet1_pct)));
-            }
-            _ => {}
-        }
-        body.push_str(&card_metric(
+                ),
+            ]
+            .concat(),
+            2 => [
+                datum("CET1", &percent(report.cet1_pct)),
+                datum("Wymóg CET1", &percent(report.required_cet1_pct)),
+            ]
+            .concat(),
+            _ => String::new(),
+        };
+        body.push_str(&fundamental_metric(
             heading,
-            fundamental_metric_points(Some(metric.points)),
-            &details,
+            Some(metric.points),
+            &amounts,
+            &comparison,
         ));
     }
     body
@@ -837,22 +806,22 @@ fn metric(
     unit: &str,
     amounts: &[(&str, Option<Decimal>)],
 ) -> String {
-    let mut details = String::new();
+    let mut inputs = String::new();
     for (label, value) in amounts {
-        details.push_str(&datum(
+        inputs.push_str(&datum(
             &format!("{label} ({unit})"),
             &card_decimal(*value, false),
         ));
     }
-    details.push_str(&datum("Wskaźnik", &card_decimal(ratio, percent)));
+    let mut comparison = datum("Wskaźnik", &card_decimal(ratio, percent));
     if let Some(average) = industry_average {
         let places = if percent { 2 } else { 4 };
         let average = format_decimal(Some(average), percent, places).replace('.', ",");
-        details.push_str(&datum("Średnia w branży", &average));
+        comparison.push_str(&datum("Średnia w branży", &average));
     } else if ratio.is_some() {
-        details.push_str(&datum("Punkt odniesienia", "Progi stałe"));
+        comparison.push_str(&datum("Punkt odniesienia", "Progi stałe"));
     }
-    card_metric(heading, fundamental_metric_points(points), &details)
+    fundamental_metric(heading, points, &inputs, &comparison)
 }
 
 fn render_technical(card: &CompanyCard) -> String {
@@ -867,11 +836,14 @@ fn render_technical(card: &CompanyCard) -> String {
             "Średnia zmiana ceny w tym samym miesiącu w poprzednich latach. Liczba lat mówi, ile zakończonych miesięcy weszło do obliczenia.",
         ),
         score(t.seasonality_points, true),
-        &[
-            datum("Średni zwrot R", &card_decimal(e.r, true)),
-            datum("Liczba lat", &e.years.to_string()),
-        ]
-        .concat(),
+        &format!(
+            "<dl>{}</dl>",
+            [
+                datum("Średni zwrot R", &card_decimal(e.r, true)),
+                datum("Liczba lat", &e.years.to_string()),
+            ]
+            .concat()
+        ),
     );
     body.push_str(&card_metric(
         (
@@ -880,13 +852,13 @@ fn render_technical(card: &CompanyCard) -> String {
             "SMA200 to średnia cen zamknięcia z ostatnich 200 sesji. Odchylenie pokazuje, jak daleko od tej średniej leży ostatnia cena zamknięcia.",
         ),
         score(Some(t.trend_points), true),
-        &[
+        &format!("<dl>{}</dl>", [
             datum("Ostatnie zamknięcie", &card_decimal(e.close, false)),
             datum("Data ostatniej sesji", &e.last_session.map(|date| date.format("%d.%m.%Y").to_string()).unwrap_or_default()),
             datum("SMA200", &card_decimal(e.sma200, false)),
             datum("Odchylenie d", &card_decimal(e.d, true)),
         ]
-        .concat(),
+        .concat()),
     ));
     body
 }

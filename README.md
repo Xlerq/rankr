@@ -87,34 +87,13 @@ Snapshots use the data available locally after that launch's refresh, including
 older data if some downloads failed. An archive error is printed to stderr and
 does not stop the web server. Keep a backup of the archive directory.
 
-### SurrealDB
-
-To store and read ranking history in SurrealDB, start a local SurrealDB 3.0.5
-server with persistent storage, then launch `rankr` with its address and system
-credentials. For a fresh local database, run this in the first terminal:
-
-```bash
-read -rs -p 'SurrealDB password: ' SURREAL_PASS; printf '\n'
-SURREAL_PASS="$SURREAL_PASS" surreal start --bind 127.0.0.1:8000 --user rankr \
-  "surrealkv://$HOME/.local/share/rankr-surreal"
-```
-
-In the terminal used to start the application:
-
-```bash
-export RANKR_SURREAL_URL=http://127.0.0.1:8000 RANKR_SURREAL_USER=rankr
-read -rs -p 'SurrealDB password: ' RANKR_SURREAL_PASSWORD; printf '\n'
-export RANKR_SURREAL_PASSWORD
-rankr
-```
-
-At startup the application creates the `rankr` namespace and database, imports
-existing ranking snapshots, and reads the history from `ranking_snapshot`.
-Each snapshot is keyed by its archive directory name, so repeated imports keep
-one record per snapshot. This setup expects a dedicated `rankr` database. Rankr
-reports configured database errors at startup. With no `RANKR_SURREAL_URL`, and
-in `--offline` mode, ranking history is read from the JSON archive. Prices,
-reports and KNF observations are always read from local files.
+**Historia punktów** displays one series calculated with the current scoring
+version. To use the backfill supplied in `data/recalculated_scores.json` with
+another archive, copy it into that archive's `rankings/` directory. The file's
+`scoring_version` must match the running application. New rankings extend the
+series with the latest saved observation for each company and UTC date. The
+backfill uses local data and, where needed, historical public KNF reports and
+verified prices. A missing component leaves the final score blank.
 
 ### Chart code
 

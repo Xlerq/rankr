@@ -82,6 +82,10 @@ h3 { margin: 0; font-size: 16px; font-weight: 500; }
 dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 18px 24px; margin: 18px 0 0; }
 dt { color: var(--muted); font-size: 13px; margin-bottom: 7px; }
 dd { margin: 0; min-height: 1.5em; font-size: 16px; overflow-wrap: anywhere; }
+.fundamental-values { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 24px; margin-top: 18px; }
+.fundamental-values dl { margin: 0; }
+.fundamental-inputs { grid-column: 1 / 4; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.fundamental-comparison { grid-column: 4; grid-template-columns: minmax(0, 1fr); align-content: start; row-gap: 10px; }
 .missing, .empty { color: var(--muted); font-size: 13px; }
 .short-totals { margin: 24px 0; }
 .chart-panel { margin: 20px 0; padding: 12px; background: var(--panel); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
@@ -103,6 +107,10 @@ dd { margin: 0; min-height: 1.5em; font-size: 16px; overflow-wrap: anywhere; }
     .band-heading { padding: 18px; }
     .components { padding: 0 18px 10px; }
     dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .fundamental-values { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .fundamental-inputs, .fundamental-comparison { grid-template-columns: minmax(0, 1fr); row-gap: 10px; }
+    .fundamental-inputs { grid-column: 1; }
+    .fundamental-comparison { grid-column: 2; }
 }
 .page-buttons { justify-content: start; flex-wrap: wrap; gap: 12px; border: 0; margin-bottom: 16px; padding-top: 0; }
 .page-buttons a, .company-selector button { padding: 10px 18px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; }

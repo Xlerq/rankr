@@ -429,11 +429,14 @@ rankr/
     raw.json
     KGHM/
       shorts.json
+  rankings/
+    YYYY-MM-DD_HH-MM-SS.nnnnnnnnnZ/
+      ranking.json
 \end{verbatim}
 
 Plik \texttt{raw.json} przechowuje treść odpowiedzi oraz informacje o jej źródle i pobraniu. Dla fundamentów zapisuje się odpowiedzi zawierające nowe dane oraz odpowiedzi odrzucone przez parser. Każdą stronę rejestru KNF archiwizuje się raz, a przetworzone dane zapisuje się osobno dla każdej spółki. Dla cen zapisywana jest surowa odpowiedź z pierwszego importu oraz odpowiedzi odrzucone podczas odświeżania.
 
-Po pobraniu danych serwer indeksuje pliki źródłowe i korzysta z tego indeksu przy obliczaniu rankingu oraz wyświetlaniu karty spółki. SurrealDB służy do przechowywania historii ocen. Po połączeniu z bazą serwer przesyła przez HTTP zapisane rankingi, a baza umieszcza każdy ranking w osobnym rekordzie tabeli \texttt{ranking\_snapshot} \cite{surrealdb}. Nazwa katalogu identyfikuje rekord, więc ponowny import pomija rankingi już obecne w bazie. Widok historii korzysta z odczytanych rekordów, a pliki JSON umożliwiają również otwarcie lokalnego archiwum.
+Po pobraniu danych serwer indeksuje pliki źródłowe i korzysta z tego indeksu przy obliczaniu rankingu oraz wyświetlaniu karty spółki. Każdy zapis rankingu trafia do osobnego katalogu oznaczonego czasem obliczenia. Dzięki temu kolejne uruchomienia tego samego dnia zachowują wcześniejsze wyniki. Serwer odczytuje pliki \texttt{ranking.json} przy starcie i dla każdej spółki wybiera ostatni zapis z danego dnia UTC na potrzeby wykresu historii. Archiwum można przenieść razem z katalogiem źródłowym i otworzyć na innym komputerze.
 
 \section{Zasady aktualizacji i obsługa błędów}
 
@@ -458,7 +461,7 @@ Część & Odpowiedzialność & Przykładowy moduł \\
 \midrule
 Pobieranie & Sprawdzenie aktualności i żądania do źródeł & \texttt{data\_refresh} \\
 Odczyt i zapis & Interpretacja odpowiedzi oraz pliki lokalne & \texttt{parser}, \texttt{storage} \\
-Historia ocen & Import i odczyt zapisanych rankingów & \texttt{surreal}, \texttt{company\_archive} \\
+Historia ocen & Zapis i odczyt plików rankingu & \texttt{storage}, \texttt{company\_archive} \\
 Punktacja & Wyniki rodzin i połączenie ich w ranking & \texttt{ranking} \\
 Prezentacja & Widoki HTML i wykresy SVG & \texttt{page}, \texttt{charts} \\
 \bottomrule
@@ -595,7 +598,7 @@ Instalacja wymaga Rust w wersji co najmniej 1.89. Polecenia instalacji z katalog
 cargo install --path importer --locked
 rankr
 \end{verbatim}
-Po odświeżeniu danych strona jest dostępna pod adresem \url{http://127.0.0.1:3000/}. Połączenie z SurrealDB konfiguruje się przez zmienne \path{RANKR_SURREAL_URL}, \path{RANKR_SURREAL_USER} i \path{RANKR_SURREAL_PASSWORD}. Bez tej konfiguracji program odczytuje historię z plików. Opcja \texttt{--offline} otwiera zapisane archiwum bez aktualizacji danych.
+Po odświeżeniu danych strona jest dostępna pod adresem \url{http://127.0.0.1:3000/}. Program odczytuje historię wyników z lokalnych plików JSON. Opcja \texttt{--offline} otwiera archiwum zawierające co najmniej jeden zapis rankingu i ustala datę widoku na podstawie najnowszego zapisu.
 
 \section{Przetwarzanie danych}
 
@@ -623,6 +626,8 @@ Tabela rankingu i karta spółki korzystają z tej samej funkcji obliczającej p
 
 Na wykresie historii wspólna oś łączy daty dostępnych świec i zapisanych wyników, jak na rysunku~\ref{fig:app-history}. Każda zaobserwowana data zajmuje jedno miejsce, dzięki czemu dni bez danych nie tworzą pustych odstępów kalendarzowych. Zero w zapisanym wyniku oznacza pozioma kreska. Brak końcowej oceny zostawia miejsce bez słupka. Wykres otwiera się w zakresie ostatnich trzech miesięcy dostępnych danych, a użytkownik może zmieniać zakres w przeglądarce.
 
+Wykres pokazuje jedną serię według obecnych reguł. Wcześniejsze wyniki odtworzono dla wszystkich spółek i zapisano w osobnym pliku JSON. Przy uzupełnianiu sentymentu porównano historyczne wpisy KNF z odczytami serwisu RKS GPW. Gdy źródła wskazywały różne kierunki zmiany, pozostawiono brak wyniku. Program dołącza późniejsze rankingi z tą samą wersją punktacji.
+
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=\linewidth]{screenshots/score_history.png}
@@ -646,7 +651,7 @@ cargo test --workspace --locked --offline
 \end{verbatim}
 Test integracyjny pobierający dokumenty ze stron banków jest domyślnie pomijany. Do jego uruchomienia potrzebne są aktywne połączenie z tymi serwisami oraz program \texttt{pdftotext}.
 
-Na lokalnym serwerze SurrealDB 3.0.5 sprawdzono zapis i odczyt punktacji, zachowanie zera i brakującej oceny oraz ponowny import tego samego rankingu. W Chromium sprawdzono zmianę zakresu i spółki, przesuwanie i powiększanie historii oraz odczyt wartości na obu wykresach.
+Testy lokalnego archiwum sprawdzają zachowanie wcześniejszych plików po kolejnym zapisie rankingu oraz wybór ostatniej oceny z danego dnia. W Chromium sprawdzono zmianę zakresu i spółki, przesuwanie i powiększanie historii oraz odczyt wartości na obu wykresach.
 
 Ponowne obliczenie norm z zapisanych danych dało tę samą tabelę. Testy sprawdziły też, że nowsze raporty spółek porównawczych oraz banków nie zmieniają zapisanych średnich, a ranking i karta spółki stosują tę samą regułę.
 
@@ -654,7 +659,9 @@ Ponowne obliczenie norm z zapisanych danych dało tę samą tabelę. Testy spraw
 
 Wynik widoczny na stronie głównej (rys.~\ref{fig:app-ranking}) sprawdzono na podstawie zapisu rankingu z 9 grudnia 2026 r., z godziny 11:20 UTC. Dla Allegro zapis zawiera 4 punkty fundamentalne oraz 2 punkty techniczne. W ostatnim odczycie rejestru z poprzedniego tygodnia, z 6 grudnia, suma ujawnionych pozycji krótkich wynosiła $0{,}50\%$ kapitału podstawowego spółki. Odczyt z 9 grudnia zawierał pustą listę wpisów, której program przypisał sumę zero. Spadek sumy daje $+1$ punkt sentymentu, a niezależne zsumowanie składowych, $4+2+1=7$, daje wartość zgodną z plikiem rankingu i tabelą.
 
-Na wykresie historii (rys.~\ref{fig:app-history}) można zobaczyć, jak zapisane punkty zmieniały się obok kolejnych notowań Allegro. Świece są widoczne również przed pierwszą oceną w archiwum. Wspólna oś pozwala zestawić datę oceny z późniejszym ruchem ceny, a pomiar zwrotu wymaga wyznaczenia sesji początkowej i końcowej.
+W tym samym zapisie Dino Polska również miało $4+2+1=7$ punktów. Po przeliczeniu tych danych według średnich GICS obie spółki otrzymały $3+2+1=6$ punktów. Dla każdej z nich ocena relacji zobowiązań do kapitału wzrosła z $0$ do $+1$, a ocena relacji przepływów operacyjnych do zysku netto spadła z $+1$ do $-1$. Pozostałe składowe dały po tyle samo punktów co wcześniej. Wyniki przeliczenia są zgodne z zapisem rankingu z tego dnia z godziny 13:37 UTC, oznaczonym wersją \texttt{v6-frozen-gics-averages}.
+
+Wykres historii zestawia oceny z notowaniami na wspólnej osi czasu. Pozwala odczytać ruch ceny po wybranej ocenie. Pomiar zwrotu wymaga wyznaczenia sesji początkowej i końcowej.
 
 \section{Ograniczenia}
 \label{sec:limitations}
@@ -663,7 +670,7 @@ Wagi rodzin są równe, ale ich zakresy są różne. Fundamenty mają od $-5$ do
 
 Wieloletnia próba obejmuje ograniczony zestaw emitentów o różnych modelach działalności. Po pominięciu kolejno każdego roku średnia marża netto w grupie 5020 wynosiła od $30{,}98\%$ do $35{,}31\%$. Marża $50\%$ otrzymywała $+1$ w każdym z tych przeliczeń. Dane historyczne mogą uwzględniać późniejsze korekty, dlatego do oceny przydatności punktacji wykorzystuje się zapisy od daty zamrożenia średnich, z uwzględnieniem wersji scoringu.
 
-Program korzysta ze stałej mapy spółek. Zmiany składu indeksu ograniczają więc możliwość uogólnienia wyników na inne okresy i koszyki. Widok historii banku może odtworzyć fundament według daty dostępności raportów i zachować technikę oraz sentyment ze starszego zapisu. Część danych bankowych z drugiego kwartału 2026 r. pochodzi z porównawczych kolumn późniejszych raportów, w których mogły już wystąpić korekty. Dlatego do oceny przydatności rankingu należy wykorzystać oryginalne zapisy oznaczone wersją punktacji. Pełne odtworzenie rankingu sprzed początku archiwum wymagałoby ustalenia historycznego składu indeksu i rzeczywistej dostępności danych.
+Program korzysta ze stałej mapy spółek. Zmiany składu indeksu ograniczają więc możliwość uogólnienia wyników na inne okresy i koszyki. Część danych bankowych z drugiego kwartału 2026 r. pochodzi z porównawczych kolumn późniejszych raportów, w których mogły już wystąpić korekty. Dlatego do oceny przydatności rankingu należy wykorzystać oryginalne zapisy oznaczone wersją punktacji. Pełne odtworzenie rankingu sprzed początku archiwum wymagałoby ustalenia historycznego składu indeksu i rzeczywistej dostępności danych.
 
 \section{Ocena przydatności rankingu}
 
@@ -691,6 +698,8 @@ Dino Polska & 7 & $37{,}20$ & $36{,}63$ & $-1{,}53\%$ \\
 \end{table}
 
 Spółka Dino Polska zajmowała pierwsze miejsce w tym zapisie, a w badanym oknie kurs jej akcji spadł. Allegro miało niższą ocenę i w tym samym czasie zyskało. Przykład pokazuje, że kolejność według punktów może się różnić od kolejności późniejszych zwrotów w krótkim terminie. Datę dobrano do ilustracji tego zjawiska, dlatego wyniku nie można uogólnić na inne momenty ani użyć do oceny przewagi nad punktem odniesienia.
+
+Przeliczenie danych z 20 listopada według wersji \texttt{v6-frozen-gics-averages} dało 4 punkty dla Allegro i 6 dla Dino Polska. W tabeli pozostawiono oceny zapisane w dniu rankingu. Do przeliczenia wykorzystano średnie GICS ustalone w grudniu i obecnie dostępne archiwum cen. Wyniki tego przeliczenia pozwalają porównać obie reguły na przykładzie spółek z tabeli.
 
 % Źródło przykładu: rankings/2026-11-20_19-59-13.444757978Z/ranking.json
 
@@ -799,12 +808,6 @@ World Wide Web Consortium.
 \newblock \textit{About SVG}.
 \newblock \url{https://www.w3.org/Graphics/SVG/About}.
 \newblock Dostęp: 02.12.2026.
-
-\bibitem{surrealdb}
-Autorzy SurrealDB.
-\newblock \textit{SurrealDB Docs: HTTP protocol}.
-\newblock \url{https://surrealdb.com/docs/reference/protocols/http-protocol}.
-\newblock Dostęp: 09.12.2026.
 
 \bibitem{wasmbindgen}
 Autorzy biblioteki wasm-bindgen.

@@ -104,9 +104,6 @@ z ostatnim odczytem bezpośrednio poprzedniego tygodnia, dla tego samego ISIN.
 Tygodnie zaczynają się w poniedziałek i są wyznaczane według daty pobrania UTC.
 Bieżący tydzień jest niepełny; jego najnowszy odczyt może zmieniać punkt.
 Brak odczytu w którymkolwiek z tych tygodni daje `null`; nie pomijamy luk.
-Historia banku zachowuje technikę i sentyment ze starszego zapisu. Gdy dostępny
-był pełny zestaw raportów, widok zastępuje jego fundament wynikiem ustalonym
-na dzień rankingu. Oryginał zapisu służy do odtworzenia widoku historycznego.
 Na posiadacza zostaje jeden najnowszy wpis, bez sumowania historycznych zgłoszeń.
 
 - Suma wzrosła → **−1**.

@@ -28,7 +28,7 @@ fn card(root: &FsPath, code: &str) -> CompanyCard {
 }
 
 fn history_page(card: &CompanyCard) -> String {
-    render_chart(card, &[card.scores.row.code.clone()])
+    render_chart(card, std::slice::from_ref(&card.scores.row.code))
 }
 
 fn board_page(root: &FsPath) -> String {
@@ -158,12 +158,18 @@ fn bank_card_and_ranking_use_the_same_four_indicators() {
     let erste = scorecard::load(&index, "ERSTEPL", december).unwrap();
     let html = ParsedHtml::parse_document(&render_company(&erste));
     assert_eq!(
-        text(&html, "[data-metric=roe_ttm] dd")[..2],
+        text(&html, "[data-metric=roe_ttm] .fundamental-comparison dd"),
         ["16,68%", "18,23%"]
     );
-    assert_eq!(text(&html, ".report-meta dd")[0], "30.09.2026");
     assert_eq!(
-        text(&html, "[data-metric=cet1_headroom] dd")[..2],
+        erste.scores.bank.unwrap().report.quarter_end,
+        "2026-09-30".parse().unwrap()
+    );
+    assert_eq!(
+        text(
+            &html,
+            "[data-metric=cet1_headroom] .fundamental-comparison dd"
+        ),
         ["8,07 p.p.", "4,76 p.p."]
     );
     assert_eq!(
@@ -175,11 +181,19 @@ fn bank_card_and_ranking_use_the_same_four_indicators() {
     let current = scorecard::load(&index, "ERSTEPL", crate::gics_norms::FROZEN_ON).unwrap();
     let html = ParsedHtml::parse_document(&render_company(&current));
     assert_eq!(
-        text(&html, "[data-metric=roe_ttm] dd")[..2],
+        text(&html, "[data-metric=roe_ttm] .fundamental-comparison dd"),
         ["16,68%", "19,41%"]
     );
     assert_eq!(text(&html, "[data-metric=roe_ttm] .score"), ["−1"]);
-    assert!(text(&html, "[data-metric=roe_ttm] dt").contains(&"Średnia w branży".into()));
+    assert_eq!(
+        text(&html, "[data-metric=roe_ttm] .fundamental-comparison dt"),
+        ["Wskaźnik", "Średnia w branży"]
+    );
+    assert!(
+        !text(&html, ".band dt")
+            .iter()
+            .any(|label| matches!(label.as_str(), "Koniec kwartału" | "Data publikacji"))
+    );
 
     let before_reports = "2026-07-26".parse().unwrap();
     let card = scorecard::load(&index, "ALIOR", before_reports).unwrap();
@@ -187,7 +201,7 @@ fn bank_card_and_ranking_use_the_same_four_indicators() {
 }
 
 #[test]
-fn bank_history_uses_the_publishable_quarter_and_saved_family_scores() {
+fn bank_history_ignores_outdated_scores_and_keeps_original_files() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     let write = |date: &str, version: &str, sentiment: Option<i8>| {
@@ -223,8 +237,8 @@ fn bank_history_uses_the_publishable_quarter_and_saved_family_scores() {
             .map(|saved| saved.score)
             .collect::<Vec<_>>()
     };
-    assert_eq!(values("MBANK"), [Some(1), Some(1), Some(2), None, Some(2)]);
-    assert_eq!(values("KGHM"), [Some(4); 5]);
+    assert_eq!(values("MBANK"), [Some(2)]);
+    assert_eq!(values("KGHM"), [Some(4)]);
     assert_eq!(fs::read(original).unwrap(), original_contents);
 }
 
@@ -269,10 +283,6 @@ fn card_exposes_report_units_amounts_ratios_and_technical_explanation() {
         text(&html, "[data-metric=trend_points] dd"),
         ["110", "18.09.2026", "100,05", "9,95%"]
     );
-    assert_eq!(
-        text(&html, ".report-meta dd"),
-        ["I-II kw. 2026", "18.09.2026, 17:00"]
-    );
     assert_eq!(text(&html, ".metric-help-button").len(), 8);
     assert!(
         text(&html, ".metric dt")
@@ -310,11 +320,14 @@ fn frozen_gics_averages_match_ranking_and_ignore_new_peer_reports() {
         text(&html, "[data-metric=net_margin] dd"),
         ["500", "1000", "50%", "33,4%"]
     );
-    assert_eq!(text(&html, ".fundamental-benchmark"), ["Grupa GICS 5020"]);
     assert_eq!(
-        text(&html, "[data-metric=net_margin] dt").last().unwrap(),
-        "Średnia w branży"
+        text(&html, "[data-metric=net_margin] .fundamental-comparison dt"),
+        ["Wskaźnik", "Średnia w branży"]
     );
+    let fundamental_panel = text(&html, ".band:first-of-type").join(" ");
+    for label in ["Okres raportu", "Grupa GICS", "Data odczytu UTC"] {
+        assert!(!fundamental_panel.contains(label));
+    }
     assert_eq!(text(&html, "[data-metric=net_margin] .score"), ["+1"]);
     assert_eq!(text(&html, ".total > span"), ["Wynik"]);
 
@@ -497,6 +510,7 @@ fn saved_ranking(root: &FsPath, name: &str, date: &str, time: &str, value: Value
         &format!("rankings/{name}/ranking.json"),
         &json!({
             "as_of":date, "computed_at":time,
+            "scoring_version": crate::ranking::SCORING_VERSION,
             "rows":[{"code":"KGHM", "final_score":value}, {"code":"PGE", "final_score":9}]
         }),
     );
@@ -1082,6 +1096,49 @@ fn missing_comparison_does_not_become_a_zero_point_on_the_knf_board() {
     assert_eq!(text(&html, ".sentiment-point"), ["—"]);
     assert_eq!(text(&html, ".knf-delta, .knf-relative"), ["—", "—"]);
     assert_eq!(text(&html, ".weekly-total"), ["0"]);
+}
+
+#[test]
+fn history_shows_only_recalculations_and_rankings_of_the_current_version() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let saved = |day: &str, version: &str, score: i8| {
+        write_json(
+            root,
+            &format!("rankings/{day}/ranking.json"),
+            &json!({
+                "computed_at": format!("{day}T12:00:00Z"),
+                "as_of": day,
+                "scoring_version": version,
+                "rows": [{"code":"ALLEGRO", "final_score":score}]
+            }),
+        );
+    };
+    saved("2026-11-20", "v2-weekly-sentiment", 5);
+    saved("2026-12-09", crate::ranking::SCORING_VERSION, 6);
+    saved("2026-12-10", "v5-frozen-gics-norms", 7);
+    saved("2026-12-11", crate::ranking::SCORING_VERSION, 2);
+    write_json(
+        root,
+        "rankings/recalculated_scores.json",
+        &json!({
+            "scoring_version": crate::ranking::SCORING_VERSION,
+            "through": "2026-12-09",
+            "rankings": [
+                {"as_of":"2026-11-20", "rows":[{"code":"ALLEGRO", "final_score":4}]},
+                {"as_of":"2026-12-09", "rows":[{"code":"ALLEGRO", "final_score":3}]}
+            ]
+        }),
+    );
+    let archive = ArchiveIndex::read(root).unwrap();
+    let company = scorecard::load(&archive, "ALLEGRO", "2026-12-11".parse().unwrap()).unwrap();
+    let html = ParsedHtml::parse_document(&history_page(&company));
+    let bars = Selector::parse(".score-chart [data-score]").unwrap();
+    let points: Vec<_> = html
+        .select(&bars)
+        .map(|bar| bar.value().attr("data-score").unwrap())
+        .collect();
+    assert_eq!(points, ["4", "6", "2"]);
 }
 
 #[test]

@@ -32,7 +32,6 @@ pub(crate) struct CompanyCard {
 pub(crate) struct CompanyScores {
     pub row: RankingRow,
     pub fundamental: Option<(FundamentalPoints, FundamentalReport)>,
-    pub gics_group: u16,
     pub bank: Option<BankPoints>,
     pub is_bank: bool,
     pub technical: Option<TechnicalScore>,
@@ -43,7 +42,7 @@ pub(crate) struct CompanyScores {
 #[derive(Deserialize)]
 pub(crate) struct FundamentalReport {
     instrument: CompanyCode,
-    pub fetched_at: DateTime<Utc>,
+    fetched_at: DateTime<Utc>,
     pub fundamentals: Fundamentals,
 }
 
@@ -103,7 +102,6 @@ impl CompanyInputs {
                 ),
             },
             fundamental: self.fundamental,
-            gics_group: gics.gics_industry_group_code,
             bank,
             is_bank: gics.is_bank(),
             technical: self.technical,
