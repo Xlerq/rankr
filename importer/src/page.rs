@@ -14,7 +14,7 @@ use rust_decimal::Decimal;
 use serde::Deserialize;
 
 use crate::{
-    company_archive::ArchiveIndex,
+    company_archive::{ArchiveIndex, RECALCULATED_SCORES},
     ranking::{RankingRow, archive_index, rank_index},
     scorecard::{self, CompanyCard},
 };
@@ -87,14 +87,15 @@ pub async fn serve(directory: PathBuf, offline: bool) -> std::io::Result<()> {
                 Err(error) => eprintln!("Ranking history error: {error:#}"),
             }
         }
-        let latest_date = archives.load_scores(&directory, rankings);
+        let latest_date = archives.load_scores(rankings, Some(RECALCULATED_SCORES));
         Ok::<_, std::io::Error>((archives, latest_date))
     })
     .await??;
     let archive_date = if offline {
-        Some(latest_date.ok_or_else(|| {
-            std::io::Error::other("offline mode requires a saved ranking in the archive")
-        })?)
+        Some(
+            latest_date
+                .ok_or_else(|| std::io::Error::other("offline mode requires ranking history"))?,
+        )
     } else {
         None
     };
@@ -237,7 +238,7 @@ fn document(title: &str, body: &str) -> String {
 
 fn render(rows: &[RankingRow], archive_date: Option<NaiveDate>) -> String {
     let archive = archive_date
-        .map(|date| format!(r#"<p class="view-guide">Archiwum · {date} UTC</p>"#))
+        .map(|date| format!(r#"<p class="view-guide">Data rankingu · {date} UTC</p>"#))
         .unwrap_or_default();
     let guide = if rows.iter().any(|row| row.sentiment_score.is_none()) {
         r#"<p class="view-guide">Sentyment wymaga odczytów KNF z bieżącego i poprzedniego tygodnia ISO. Gdy brakuje odczytu, wynik wstępny obejmuje fundament i technikę. Pełne wyniki są wyświetlane najpierw.</p>"#
@@ -246,14 +247,6 @@ fn render(rows: &[RankingRow], archive_date: Option<NaiveDate>) -> String {
     };
     let mut body = String::new();
     for row in rows {
-        let result = if let Some(provisional) = row.provisional_score() {
-            format!(
-                r#"{}<small class="provisional-label">wstępny</small>"#,
-                score(Some(provisional), false)
-            )
-        } else {
-            score(row.final_score, false)
-        };
         body.push_str(&format!(
             r#"<tr><th scope="row"><a class="row-link company-name" href="/{}">{}</a></th>
 <td class="sector">{}</td><td>{}</td><td>{}</td><td>{}</td><td class="final-score">{}</td></tr>"#,
@@ -263,7 +256,7 @@ fn render(rows: &[RankingRow], archive_date: Option<NaiveDate>) -> String {
             score(row.fundamental_score, false),
             score(row.technical_score, false),
             score(row.sentiment_score, false),
-            result
+            render_result(row, false)
         ));
     }
     if rows.is_empty() {
@@ -345,12 +338,22 @@ fn company_selector(action: &str, selected: &str, codes: &[String]) -> String {
     html
 }
 
+fn render_result(row: &RankingRow, with_arrow: bool) -> String {
+    if let Some(provisional) = row.provisional_score() {
+        return format!(
+            r#"{}<small class="provisional-label">wstępny</small>"#,
+            score(Some(provisional), false)
+        );
+    }
+    score(row.final_score, with_arrow)
+}
+
 fn render_company(card: &CompanyCard) -> String {
     let mut body = company_header(card);
     body.push_str(&view_links(&card.scores.row.code));
     body.push_str(&format!(
         "<div class=\"total\"><span>Wynik</span><div class=\"final-score\">{}</div></div>",
-        score(card.scores.row.final_score, true)
+        render_result(&card.scores.row, true)
     ));
     body.push_str(&band(
         "01",
@@ -831,13 +834,17 @@ fn render_technical(card: &CompanyCard) -> String {
         return String::new();
     };
     let e = &t.explanation;
-    let mut body = card_metric(
+    let mut body = String::new();
+    if t.stale {
+        body.push_str(r#"<p class="missing">Ostatnia sesja jest starsza niż 10 dni. Ocena techniczna jest niedostępna.</p>"#);
+    }
+    body.push_str(&card_metric(
         (
             "seasonality_points",
             "Sezonowość",
             "Średnia zmiana ceny w tym samym miesiącu w poprzednich latach. Liczba lat mówi, ile zakończonych miesięcy weszło do obliczenia.",
         ),
-        score(t.seasonality_points, true),
+        score(t.seasonality_points.filter(|_| !t.stale), true),
         &format!(
             "<dl>{}</dl>",
             [
@@ -846,14 +853,14 @@ fn render_technical(card: &CompanyCard) -> String {
             ]
             .concat()
         ),
-    );
+    ));
     body.push_str(&card_metric(
         (
             "trend_points",
             "Trend SMA200",
             "SMA200 to średnia cen zamknięcia z ostatnich 200 sesji. Odchylenie pokazuje, jak daleko od tej średniej leży ostatnia cena zamknięcia.",
         ),
-        score(Some(t.trend_points), true),
+        score((!t.stale).then_some(t.trend_points), true),
         &format!("<dl>{}</dl>", [
             datum("Ostatnie zamknięcie", &card_decimal(e.close, false)),
             datum("Data ostatniej sesji", &e.last_session.map(|date| date.format("%d.%m.%Y").to_string()).unwrap_or_default()),

@@ -46,6 +46,8 @@ Każdy składnik daje −1, 0 albo +1. Liczą się tylko świece sprzed daty ran
 
 Brak choć jednego historycznego miesiąca do obliczenia sezonowości lub ostatnia
 świeca starsza niż 10 dni kalendarzowych → `technical_score = null`.
+Gdy świeca przekracza limit wieku, karta pokazuje dane objaśniające i pozostawia
+puste pola punktów sezonowości i trendu.
 
 ## Fundamental: wskaźniki z jednego raportu
 
@@ -122,7 +124,7 @@ wpisów, nie optymizm rynku. Ten sygnał nie obejmuje całego sentymentu inwesto
 `final_score = fundamental_score + technical_score + sentiment_score`
 
 Wagi wynoszą **1 / 1 / 1**. Brak dowolnej rodziny daje `final_score = null`;
-zero pozostaje zerem. Przy braku sentymentu tabela pokazuje oznaczony wynik
+zero pozostaje zerem. Przy braku sentymentu tabela i karta pokazują oznaczony wynik
 wstępny, jeśli można zsumować fundament i technikę. W historii punktów
 wyświetlane są wyłącznie wyniki końcowe. Tabela sortuje malejąco najpierw
 wyniki końcowe, potem wstępne, a na końcu pokazuje pozostałe spółki. Remis

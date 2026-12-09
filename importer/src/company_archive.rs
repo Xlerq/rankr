@@ -18,7 +18,7 @@ use crate::{
     ranking::SCORING_VERSION,
 };
 
-const RECALCULATED_HISTORY_FILE: &str = "recalculated_scores.json";
+pub(crate) const RECALCULATED_SCORES: &str = include_str!("../../data/recalculated_scores.json");
 
 #[derive(Clone, Debug)]
 pub(crate) struct SavedScore {
@@ -103,7 +103,7 @@ impl ArchiveIndex {
     #[cfg(test)]
     pub fn read(directory: &Path) -> io::Result<Self> {
         let (mut index, rankings) = Self::scan(directory)?;
-        let _ = index.load_scores(directory, rankings);
+        let _ = index.load_scores(rankings, None);
         Ok(index)
     }
 
@@ -171,7 +171,11 @@ impl ArchiveIndex {
         self.companies.iter()
     }
 
-    pub fn load_scores(&mut self, directory: &Path, mut paths: Vec<PathBuf>) -> Option<NaiveDate> {
+    pub fn load_scores(
+        &mut self,
+        mut paths: Vec<PathBuf>,
+        recalculated_scores: Option<&str>,
+    ) -> Option<NaiveDate> {
         paths.sort();
         let mut current = BTreeMap::new();
         let mut latest_date = None;
@@ -201,9 +205,14 @@ impl ArchiveIndex {
                 }
             }
         }
-        let path = directory.join("rankings").join(RECALCULATED_HISTORY_FILE);
         let mut scores = BTreeMap::new();
-        if let Some(history) = self.read_recalculated_history(&path) {
+        let history = recalculated_scores
+            .map(|json| {
+                serde_json::from_str::<RecalculatedHistory>(json)
+                    .expect("valid recalculated score data")
+            })
+            .filter(|history| history.scoring_version == SCORING_VERSION);
+        if let Some(history) = history {
             for ranking in history.rankings {
                 if ranking.as_of > history.through {
                     continue;
@@ -212,6 +221,7 @@ impl ArchiveIndex {
                     scores.insert((row.code, ranking.as_of), row.final_score);
                 }
             }
+            latest_date = latest_date.max(scores.keys().map(|(_, date)| *date).max());
             for ((code, date), (_, score)) in current {
                 if date >= history.through {
                     scores.insert((code, date), score);
@@ -232,38 +242,6 @@ impl ArchiveIndex {
             }
         }
         latest_date
-    }
-
-    fn read_recalculated_history(&mut self, path: &Path) -> Option<RecalculatedHistory> {
-        let file = match File::open(path) {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return None,
-            Err(error) => {
-                self.skip_recalculated_history(path, error.to_string());
-                return None;
-            }
-        };
-        match serde_json::from_reader::<_, RecalculatedHistory>(BufReader::new(file)) {
-            Ok(history) if history.scoring_version == SCORING_VERSION => Some(history),
-            Ok(history) => {
-                self.skip_recalculated_history(
-                    path,
-                    format!("unsupported scoring version {}", history.scoring_version),
-                );
-                None
-            }
-            Err(error) => {
-                self.skip_recalculated_history(path, error.to_string());
-                None
-            }
-        }
-    }
-
-    fn skip_recalculated_history(&mut self, path: &Path, reason: String) {
-        self.skipped.push(SkippedFile {
-            source_file: path.to_owned(),
-            reason: format!("invalid recalculated ranking history: {reason}"),
-        });
     }
 }
 

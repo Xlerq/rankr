@@ -225,7 +225,7 @@ Analiza korzysta z zakończonych sesji dziennych, czyli dni handlu na giełdzie.
 
 \section{Źródła danych}
 
-Każda rodzina punktacji ma oddzielne źródło danych. Tabela~\ref{tab:sources} przedstawia źródła wykorzystywane przez działający program. Mapa spółek określa, które instrumenty należy pobrać, natomiast wartości finansowe i rynkowe pochodzą z serwisów zewnętrznych. Dane o pozycjach krótkich udostępnia Komisja Nadzoru Finansowego (KNF).
+Tabela~\ref{tab:sources} przedstawia dane wykorzystywane do bieżących obliczeń i do przygotowania zamrożonych norm. Mapa spółek określa, które instrumenty należy pobrać, natomiast wartości finansowe i rynkowe pochodzą z serwisów zewnętrznych. Dane o pozycjach krótkich udostępnia Komisja Nadzoru Finansowego (KNF).
 
 \begin{table}[htbp]
 \centering
@@ -237,7 +237,9 @@ Każda rodzina punktacji ma oddzielne źródło danych. Tabela~\ref{tab:sources}
 Źródło & Zakres danych & Zastosowanie \\
 \midrule
 Mapa WIG20 w projekcie & Kody, ISIN, symbole Yahoo i sektory & Lista spółek i powiązanie danych \\
-GPW / Notoria & Bieżąca tabela danych finansowych & Wskaźniki i punkty fundamentalne \\
+GPW / Notoria & Bieżące dane finansowe spółek spoza grupy banków & Obliczenie bieżących wskaźników fundamentalnych \\
+BiznesRadar i raporty emitentów & Roczne dane skonsolidowane z próby kalibracyjnej & Wyznaczenie zamrożonych norm GICS dla grup poza bankami \\
+Raporty banków & Dane kwartalne i wymogi kapitałowe & Obliczenie wskaźników banków i kalibracja norm GICS 4010 \\
 Yahoo Finance & Dzienne ceny i wolumen & Sezonowość oraz trend \\
 Publiczny rejestr KNF & Ujawnione pozycje krótkie netto & Punkty zmiany zaangażowania krótkiego \\
 \bottomrule
@@ -436,7 +438,7 @@ rankr/
 
 Plik \texttt{raw.json} przechowuje treść odpowiedzi oraz informacje o jej źródle i pobraniu. Dla fundamentów zapisuje się odpowiedzi zawierające nowe dane oraz odpowiedzi odrzucone przez parser. Każdą stronę rejestru KNF archiwizuje się raz, a przetworzone dane zapisuje się osobno dla każdej spółki. Dla cen zapisywana jest surowa odpowiedź z pierwszego importu oraz odpowiedzi odrzucone podczas odświeżania.
 
-Po pobraniu danych serwer indeksuje pliki źródłowe i korzysta z tego indeksu przy obliczaniu rankingu oraz wyświetlaniu karty spółki. Każdy zapis rankingu trafia do osobnego katalogu oznaczonego czasem obliczenia. Dzięki temu kolejne uruchomienia tego samego dnia zachowują wcześniejsze wyniki. Serwer odczytuje pliki \texttt{ranking.json} przy starcie i dla każdej spółki wybiera ostatni zapis z danego dnia UTC na potrzeby wykresu historii. Archiwum można przenieść razem z katalogiem źródłowym i otworzyć na innym komputerze.
+Po pobraniu danych serwer indeksuje pliki źródłowe i korzysta z tego indeksu przy obliczaniu rankingu oraz wyświetlaniu karty spółki. Każdy zapis rankingu trafia do osobnego katalogu oznaczonego czasem obliczenia. Wykres pokazuje jedną serię według aktualnej wersji punktacji. Początek serii tworzą przeliczone wyniki z pliku JSON dołączonego podczas kompilacji. Dla ostatniego dnia tego zestawu i późniejszych dni serwer wybiera ostatni dostępny wpis z danego dnia UTC w plikach \texttt{ranking.json} aktualnej wersji. Na wcześniejszych datach wynik z takiego pliku może uzupełnić brak wpisu w przeliczonym zestawie.
 
 \section{Zasady aktualizacji i obsługa błędów}
 
@@ -598,7 +600,7 @@ Instalacja wymaga Rust w wersji co najmniej 1.89. Polecenia instalacji z katalog
 cargo install --path importer --locked
 rankr
 \end{verbatim}
-Po odświeżeniu danych strona jest dostępna pod adresem \url{http://127.0.0.1:3000/}. Program odczytuje historię wyników z lokalnych plików JSON. Opcja \texttt{--offline} otwiera archiwum zawierające co najmniej jeden zapis rankingu i ustala datę widoku na podstawie najnowszego zapisu.
+Po odświeżeniu danych strona jest dostępna pod adresem \url{http://127.0.0.1:3000/}. Opcja \texttt{--offline} korzysta z miejscowych danych bez ich aktualizacji. Datę widoku wyznacza najnowsza data w zapisanych rankingach lub w zbiorze przeliczonych wyników dołączonym do programu.
 
 \section{Przetwarzanie danych}
 
@@ -608,7 +610,7 @@ Historia cen jest pobierana jako pełna seria, ponieważ dostawca może skorygow
 
 \section{Prezentacja danych w przeglądarce}
 
-Tabela rankingu i karta spółki korzystają z tej samej funkcji obliczającej punkty. Tabela wyświetla sumy, a na karcie widoczne są również kwoty, wskaźniki i daty potrzebne do wyjaśnienia wyniku. Karta odczytuje dane wskazanej spółki z indeksu plików utworzonego podczas uruchomienia. Rysunki~\ref{fig:app-ranking} i~\ref{fig:app-company} przedstawiają przejście od rankingu do szczegółów oceny.
+Tabela rankingu i karta spółki korzystają z tej samej funkcji obliczającej punkty. Gdy brakuje sentymentu, a fundament i technika są dostępne, oba widoki pokazują ich sumę z etykietą „wstępny”. Karta pokazuje również dane użyte do obliczeń. Gdy ostatnia świeca jest starsza niż 10 dni, pola punktów sezonowości i trendu pozostają puste, a wartości objaśniające są nadal dostępne. Rysunki~\ref{fig:app-ranking} i~\ref{fig:app-company} przedstawiają przejście od rankingu do szczegółów oceny.
 
 \begin{figure}[htbp]
 \centering
@@ -670,11 +672,13 @@ Wagi rodzin są równe, ale ich zakresy są różne. Fundamenty mają do pięciu
 
 Wieloletnia próba obejmuje ograniczony zestaw emitentów o różnych modelach działalności. Rozstęp zależy od skrajnych średnich. Pominięcie jednej spółki mogłoby więc zmienić decyzję o przyjęciu normy. Wyłączone wskaźniki zmieniają też możliwy zakres punktów między grupami, co utrudnia bezpośrednią interpretację pozycji w rankingu. Dane historyczne mogą uwzględniać późniejsze korekty, dlatego do oceny przydatności punktacji wykorzystuje się zapisy od daty zamrożenia tabeli, z uwzględnieniem wersji scoringu.
 
+Wskaźniki bieżące z GPW / Notorii porównuje się z normami opartymi na pełnych latach obrotowych z BiznesRadaru i raportów emitentów. Odczyty mogą różnić się długością okresu, zakresem konsolidacji, definicją pozycji lub uwzględnieniem późniejszych korekt. Program zapisuje okres i zakres konsolidacji bieżącego raportu. Przy odczycie bliskim granicy pasma nawet mała różnica definicji może zmienić punkt. Skali tego wpływu nie oszacowano dla całego koszyka.
+
 Program korzysta ze stałej mapy spółek. Zmiany składu indeksu ograniczają więc możliwość uogólnienia wyników na inne okresy i koszyki. Część danych bankowych z drugiego kwartału 2026 r. pochodzi z porównawczych kolumn późniejszych raportów, w których mogły już wystąpić korekty. Dlatego do oceny przydatności rankingu należy wykorzystać oryginalne zapisy oznaczone wersją punktacji. Pełne odtworzenie rankingu sprzed początku archiwum wymagałoby ustalenia historycznego składu indeksu i rzeczywistej dostępności danych.
 
 \section{Ocena przydatności rankingu}
 
-Przy uruchomieniu, po próbie odświeżenia danych, program zapisuje dostępne wiersze rankingu wraz z datą UTC, czasem obliczenia, wersją punktacji i wynikami poszczególnych rodzin. Kolejne uruchomienia zachowują osobne zapisy. Wykres wybiera ostatni zapis z danego dnia dla spółki i rysuje słupek, gdy dostępny jest wynik końcowy.
+Przy uruchomieniu, po próbie odświeżenia danych, program zapisuje dostępne wiersze rankingu wraz z datą UTC, czasem obliczenia, wersją punktacji i wynikami poszczególnych rodzin. Kolejne uruchomienia zachowują osobne zapisy. Na wykresie historii słupek odpowiada pełnemu wynikowi w aktualnej wersji punktacji.
 
 \subsection{Porównanie historyczne Allegro i Dino Polska}
 

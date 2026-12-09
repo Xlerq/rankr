@@ -44,8 +44,9 @@ impl HistoryCandle {
 pub struct TechnicalScore {
     pub seasonality_points: Option<i8>,
     pub trend_points: i8,
-    /// An incomplete sum remains missing when seasonality is unavailable.
+    /// The sum requires seasonality and a recent close.
     pub technical_score: Option<i8>,
+    pub(crate) stale: bool,
     pub explanation: TechnicalExplanation,
 }
 
@@ -132,15 +133,16 @@ pub fn score(candles: &[CloseCandle], as_of: NaiveDate) -> Result<TechnicalScore
         d = Some(distance);
     }
 
-    let mut technical_score = seasonality_points.map(|points| points + trend_points);
-    if last.is_some_and(|candle| (as_of - candle.date).num_days() > MAX_CANDLE_AGE_DAYS) {
-        technical_score = None;
-    }
+    let stale = last.is_some_and(|candle| (as_of - candle.date).num_days() > MAX_CANDLE_AGE_DAYS);
+    let technical_score = seasonality_points
+        .filter(|_| !stale)
+        .map(|points| points + trend_points);
 
     Ok(TechnicalScore {
         seasonality_points,
         trend_points,
         technical_score,
+        stale,
         explanation: TechnicalExplanation {
             r,
             years,

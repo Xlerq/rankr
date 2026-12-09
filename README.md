@@ -22,8 +22,8 @@ The archive lives in `$XDG_DATA_HOME/rankr` or, by default,
 `$HOME/.local/share/rankr`. Set `RANKR_DATA_DIR` to an absolute path to use a
 different archive. You can start `rankr` from any working directory.
 
-Run `rankr --offline` to open an existing archive at the date of its latest
-saved ranking. This mode skips downloads and leaves the archive untouched.
+Run `rankr --offline` to open local data at the latest date covered by the saved
+or bundled rankings. This mode skips downloads and leaves the archive untouched.
 
 If upgrading from a version that used `data/collected`, copy that directory to
 the new archive location before the first launch. For the default location,
@@ -88,12 +88,11 @@ older data if some downloads failed. An archive error is printed to stderr and
 does not stop the web server. Keep a backup of the archive directory.
 
 **Historia punktów** displays one series calculated with the current scoring
-version. To use the backfill supplied in `data/recalculated_scores.json` with
-another archive, copy it into that archive's `rankings/` directory. The file's
-`scoring_version` must match the running application. New rankings extend the
-series with the latest saved observation for each company and UTC date. The
-backfill uses local data and, where needed, historical public KNF reports and
-verified prices. A missing component leaves the final score blank.
+version. The binary includes the recalculated results from
+`data/recalculated_scores.json`. Rankings saved with the current rules extend
+the series with the latest observation per company and UTC date. The
+recalculation uses local data, historical KNF reports and verified prices.
+A missing component leaves the final score blank.
 
 ### Chart code
 

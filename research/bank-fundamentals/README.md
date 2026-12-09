@@ -1,4 +1,9 @@
-# Pilotaż punktacji banków
+# Historyczny pilotaż punktacji banków
+
+Ten dokument opisuje eksperyment zakończony 1 grudnia 2026 r. W obecnej wersji
+program automatycznie pobiera raporty banków i punktuje je w rankingu według
+zamrożonych norm GICS 4010. Aktualna metoda wykorzystuje ROE z ostatnich 12
+miesięcy. [Aktualna punktacja banków](../../SCORING.md#banki-gics-4010)
 
 Pilotaż dotyczy pięciu banków z lokalnej mapy WIG20. Dane wejściowe bierzemy z oryginalnych prezentacji wynikowych: kwartalny ROE w ujęciu rocznym, NPL i CET1 na koniec kwartału oraz raportowany kwartalny C/I. Docelowy ROE z ostatnich 12 miesięcy wymaga osobnej walidacji.
 
@@ -43,6 +48,6 @@ W obrębie tego samego kwartału wyżej oceniona spółka miała lepszy zwrot wz
 
 Grupa niższych ocen składa się wyłącznie z Aliora. Po usunięciu mBanku z próby obserwacji, przy zachowaniu tego samego koszyka, różnica średnich wyników względem koszyka zmienia znak. Wynosi −0,71 p.p. po 20 sesjach i −0,22 p.p. po 60. Składowa CET1 przyznaje +1 we wszystkich 21 obserwacjach, więc w tym okresie nie rozróżnia banków. Próba oparta na dzisiejszej mapie spółek i trzech emitentach jest podatna na dobór próby. Kursy badamy po publikacji, więc wynik nie opisuje reakcji w dniu publikacji ani wyników strategii po kosztach.
 
-## Decyzja
+## Decyzja po pilotażu
 
 Zostawić wynik czterech wskaźników w pilotażu i wstrzymać automatyczny import oraz włączenie oceny do głównego rankingu. Liczby wspierają dalsze użycie wskaźników jako opisu kondycji banku, ale nie dają stabilnego sygnału przyszłych zwrotów. Do kolejnego testu potrzebne są porównywalne profile wszystkich pięciu banków, ROE z ostatnich 12 miesięcy, dodatkowe kwartały z odłożoną próbą do sprawdzenia i porównanie z dotychczasowym wynikiem kapitałowym. Zachować daty publikacji i źródło każdego odczytu.

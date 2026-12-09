@@ -283,6 +283,8 @@ fn card_exposes_report_units_amounts_ratios_and_technical_explanation() {
         text(&html, "[data-metric=trend_points] dd"),
         ["110", "18.09.2026", "100,05", "9,95%"]
     );
+    assert_eq!(text(&html, ".total .score"), ["5"]);
+    assert_eq!(text(&html, ".total .provisional-label"), ["wstępny"]);
     assert_eq!(text(&html, ".metric-help-button").len(), 8);
     assert!(
         text(&html, ".metric dt")
@@ -725,10 +727,25 @@ fn archived_placeholders_do_not_keep_an_old_price_fresh() {
     assert_eq!(company.closes.len(), 3);
     assert_eq!(company.candles.len(), 1);
     assert_eq!(
-        company.scores.technical.unwrap().explanation.last_session,
+        company
+            .scores
+            .technical
+            .as_ref()
+            .unwrap()
+            .explanation
+            .last_session,
         Some("2026-09-08".parse().unwrap())
     );
     assert_eq!(company.scores.row.technical_score, None);
+    let html = ParsedHtml::parse_document(&render_company(&company));
+    for metric in ["seasonality_points", "trend_points"] {
+        assert_eq!(text(&html, &format!("[data-metric={metric}] .score")), [""]);
+    }
+    assert!(
+        text(&html, ".missing")
+            .iter()
+            .any(|message| message.contains("10 dni"))
+    );
     assert_eq!(
         rank_directory(root, as_of()).unwrap().rows[0].technical_score,
         None
@@ -1142,19 +1159,8 @@ fn history_shows_only_recalculations_and_rankings_of_the_current_version() {
     saved("2026-12-09", crate::ranking::SCORING_VERSION, 6);
     saved("2026-12-10", "v5-frozen-gics-norms", 7);
     saved("2026-12-11", crate::ranking::SCORING_VERSION, 2);
-    write_json(
-        root,
-        "rankings/recalculated_scores.json",
-        &json!({
-            "scoring_version": crate::ranking::SCORING_VERSION,
-            "through": "2026-12-09",
-            "rankings": [
-                {"as_of":"2026-11-20", "rows":[{"code":"ALLEGRO", "final_score":4}]},
-                {"as_of":"2026-12-09", "rows":[{"code":"ALLEGRO", "final_score":3}]}
-            ]
-        }),
-    );
-    let archive = ArchiveIndex::read(root).unwrap();
+    let (mut archive, rankings) = ArchiveIndex::scan(root).unwrap();
+    archive.load_scores(rankings, Some(RECALCULATED_SCORES));
     let company = scorecard::load(&archive, "ALLEGRO", "2026-12-11".parse().unwrap()).unwrap();
     let html = ParsedHtml::parse_document(&history_page(&company));
     let bars = Selector::parse(".score-chart [data-score]").unwrap();
@@ -1162,7 +1168,24 @@ fn history_shows_only_recalculations_and_rankings_of_the_current_version() {
         .select(&bars)
         .map(|bar| bar.value().attr("data-score").unwrap())
         .collect();
-    assert_eq!(points, ["4", "6", "2"]);
+    assert!(points.len() > 5);
+    for (date, score) in [
+        ("2026-11-20", "3"),
+        ("2026-12-09", "6"),
+        ("2026-12-11", "2"),
+    ] {
+        let point = Selector::parse(&format!(".score-chart [data-date='{date}']")).unwrap();
+        assert_eq!(
+            html.select(&point)
+                .next()
+                .unwrap()
+                .value()
+                .attr("data-score"),
+            Some(score)
+        );
+    }
+    let outdated = Selector::parse(".score-chart [data-date='2026-12-10']").unwrap();
+    assert!(html.select(&outdated).next().is_none());
 }
 
 #[test]
