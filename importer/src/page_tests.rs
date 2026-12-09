@@ -828,6 +828,48 @@ fn archived_placeholders_do_not_keep_an_old_price_fresh() {
 }
 
 #[test]
+fn pzu_chart_uses_verified_prices_for_missing_sessions() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    write_json(
+        root,
+        "history.json",
+        &json!({
+            "instrument": {"code": "PZU"},
+            "fetched_at": "2026-10-07T18:00:00Z",
+            "currency": "PLN",
+            "candles": [
+                {"date": "2026-10-05", "open": 73.68, "high": 73.68, "low": 73.68, "close": 73.68, "volume": 0},
+                {"date": "2026-10-06", "open": 71, "high": 72.6, "low": 70.8, "close": 72, "volume": 100}
+            ]
+        }),
+    );
+    let as_of = "2026-10-07".parse().unwrap();
+    let index = ArchiveIndex::read(root).unwrap();
+    let company = scorecard::load(&index, "PZU", as_of).unwrap();
+    let html = ParsedHtml::parse_document(&history_page(&company));
+    let prices: Vec<_> = html
+        .select(&Selector::parse(".candle").unwrap())
+        .map(|candle| {
+            let node = candle.value();
+            (
+                node.attr("data-date").unwrap(),
+                node.attr("data-close").unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        prices,
+        [
+            ("2026-10-05", "71.4"),
+            ("2026-10-06", "72"),
+            ("2026-10-07", "71.5")
+        ]
+    );
+    assert_eq!(company.closes.len(), 3);
+}
+
+#[test]
 fn candles_and_scores_share_a_compressed_axis_and_keep_score_only_dates() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();

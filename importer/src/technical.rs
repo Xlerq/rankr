@@ -32,11 +32,36 @@ pub(crate) struct HistoryCandle {
 }
 
 impl HistoryCandle {
+    pub fn has_valid_ohlc(&self) -> bool {
+        let (Some(open), Some(high), Some(low)) = (self.open, self.high, self.low) else {
+            return false;
+        };
+        low > Decimal::ZERO
+            && low <= open.min(self.close.close)
+            && high >= open.max(self.close.close)
+    }
+
     pub fn is_placeholder(&self) -> bool {
         crate::model::is_placeholder_candle(
             [self.open, self.high, self.low, Some(self.close.close)],
             self.volume,
         )
+    }
+}
+
+impl From<&crate::model::DailyCandle> for HistoryCandle {
+    fn from(candle: &crate::model::DailyCandle) -> Self {
+        Self {
+            close: CloseCandle {
+                date: candle.date,
+                close: candle.close,
+                adjusted_close: candle.adjusted_close,
+            },
+            open: Some(candle.open),
+            high: Some(candle.high),
+            low: Some(candle.low),
+            volume: Some(candle.volume),
+        }
     }
 }
 

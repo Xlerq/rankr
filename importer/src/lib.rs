@@ -16,6 +16,7 @@ mod http;
 pub mod model;
 pub mod page;
 pub mod parser;
+mod price_repairs;
 pub mod ranking;
 mod scorecard;
 mod seasonality;

@@ -54,7 +54,13 @@ At startup:
 
 Fundamentals and shorts keep separate dated snapshots. A company's selected
 history file is replaced atomically. A failed write or a response missing a
-previously saved session leaves the old file intact. Archives with several histories use the latest
+previously saved session leaves the old file intact. For the verified PZU feed
+incident, the importer retains previously saved candles on the affected dates.
+The app fills remaining gaps in PZU price history from
+[`pzu_price_repairs.csv`](data/raw/pzu_price_repairs.csv). The OHLC values were
+cross-checked against [BiznesRadar](https://www.biznesradar.pl/notowania-historyczne/PZU)
+and [Stock Analysis](https://stockanalysis.com/quote/wse/PZU/history/), with Yahoo
+as the second check for 9 December 2026. Archives with several histories use the latest
 `fetched_at`. Raw history responses are kept for the initial
 import and for responses that failed validation.
 

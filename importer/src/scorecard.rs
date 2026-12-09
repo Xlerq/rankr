@@ -1,6 +1,6 @@
 //! Shared company scoring and the data used to explain it on the scorecard.
 
-use std::path::Path;
+use std::{collections::BTreeMap, path::Path};
 
 use anyhow::{Context, ensure};
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
@@ -16,6 +16,7 @@ use crate::{
     fundamental_ratios,
     history::GicsEntry,
     model::{Fundamentals, ShortsSnapshot},
+    price_repairs::verified_pzu_candles,
     ranking::{self, RankingRow},
     sentiment,
     technical::{self, CloseCandle, HistoryCandle, TechnicalScore},
@@ -180,19 +181,15 @@ pub(crate) fn load(index: &ArchiveIndex, code: &str, as_of: NaiveDate) -> Option
         .as_ref()
         .into_iter()
         .flat_map(|history| &history.candles)
+        .filter(|candle| candle.close.date <= as_of && candle.has_valid_ohlc())
         .filter_map(|candle| {
-            let candle = OhlcCandle {
+            Some(OhlcCandle {
                 date: candle.close.date,
                 open: candle.open?,
                 high: candle.high?,
                 low: candle.low?,
                 close: candle.close.close,
-            };
-            (candle.date <= as_of
-                && candle.low > Decimal::ZERO
-                && candle.low <= candle.open.min(candle.close)
-                && candle.high >= candle.open.max(candle.close))
-            .then_some(candle)
+            })
         })
         .collect();
     candles.sort_by_key(|candle| candle.date);
@@ -283,6 +280,26 @@ fn read_inputs(
     let mut technical = None;
     if let Some((source_file, mut selected)) = selected {
         selected.candles.retain(|candle| !candle.is_placeholder());
+        if code == "PZU" && selected.currency == "PLN" {
+            let mut repairs: BTreeMap<_, _> = verified_pzu_candles()
+                .iter()
+                .take_while(|candle| candle.date <= as_of)
+                .map(|candle| (candle.date, candle))
+                .collect();
+            for candle in selected
+                .candles
+                .iter()
+                .filter(|candle| candle.has_valid_ohlc())
+            {
+                repairs.remove(&candle.close.date);
+            }
+            selected
+                .candles
+                .retain(|candle| !repairs.contains_key(&candle.close.date));
+            selected
+                .candles
+                .extend(repairs.into_values().map(HistoryCandle::from));
+        }
         closes.extend(selected.candles.iter().map(|candle| candle.close.clone()));
         match technical::score(&closes, as_of) {
             Ok(score) => technical = Some(score),

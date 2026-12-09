@@ -17,6 +17,7 @@ use crate::{
         DailyPriceHistory, FundamentalSnapshot, Instrument, RawDocument, is_placeholder_candle,
     },
     parser::parse_document,
+    price_repairs::verified_pzu_candles,
     source::{GpwClient, YahooClient},
     storage::{archive_raw, replace_history, replace_json},
 };
@@ -161,15 +162,36 @@ pub(crate) async fn collect_history(
     let raw = client.fetch_history(instrument, symbol, now).await?;
     let parsed = parse_history_document(&raw)
         .map_err(anyhow::Error::new)
-        .and_then(|history| {
+        .and_then(|mut history| {
             if let Some(saved) = &saved {
-                ensure!(
-                    saved.history.candles.iter().all(|candle| history
-                        .candles
-                        .binary_search_by_key(&candle.date, |new| new.date)
-                        .is_ok()),
-                    "full Yahoo response is missing previously saved sessions"
-                );
+                let missing: Vec<_> = saved
+                    .history
+                    .candles
+                    .iter()
+                    .filter(|candle| {
+                        history
+                            .candles
+                            .binary_search_by_key(&candle.date, |new| new.date)
+                            .is_err()
+                    })
+                    .collect();
+                if !missing.is_empty() {
+                    // Keep original Yahoo candles for the dates affected by the verified feed issue.
+                    ensure!(
+                        instrument.code == "PZU"
+                            && history.currency == "PLN"
+                            && saved.history.currency == "PLN",
+                        "full Yahoo response is missing previously saved sessions"
+                    );
+                    ensure!(
+                        missing.iter().all(|candle| verified_pzu_candles()
+                            .binary_search_by_key(&candle.date, |repair| repair.date)
+                            .is_ok()),
+                        "full Yahoo response is missing previously saved sessions"
+                    );
+                    history.candles.extend(missing.into_iter().cloned());
+                    history.candles.sort_unstable_by_key(|candle| candle.date);
+                }
             }
             Ok(history)
         });

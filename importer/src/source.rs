@@ -395,4 +395,64 @@ mod tests {
             assert_eq!(std::fs::read(&path).unwrap(), saved_bytes);
         }
     }
+
+    #[tokio::test]
+    async fn pzu_refresh_keeps_a_saved_session_when_yahoo_returns_a_placeholder() {
+        use crate::{
+            data_collect,
+            history::{YahooSymbolMap, parse_history_document},
+        };
+        use chrono::TimeZone;
+        use serde_json::{Value, json};
+
+        let symbols = YahooSymbolMap::bundled().unwrap();
+        let instrument = symbols.instrument("PZU").unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 10, 8, 12, 0, 0).unwrap();
+        let mut body: Value =
+            serde_json::from_str(include_str!("../tests/fixtures/yahoo_daily.json")).unwrap();
+        let series = &mut body["chart"]["result"][0];
+        series["meta"]["symbol"] = json!("PZU.WA");
+        series["timestamp"] = json!([5, 6, 7].map(|day| {
+            Utc.with_ymd_and_hms(2026, 10, day, 8, 0, 0)
+                .unwrap()
+                .timestamp()
+        }));
+        let directory = tempfile::tempdir().unwrap();
+        let raw = RawDocument {
+            instrument: Some(instrument.clone()),
+            source: Source::YahooFinance,
+            fetched_at: now,
+            url: "https://query1.finance.yahoo.com/v8/finance/chart/PZU.WA?interval=1d".into(),
+            http_status: 200,
+            body: body.to_string(),
+        };
+        let history = parse_history_document(&raw).unwrap();
+        let path = crate::storage::archive_raw(directory.path(), &raw)
+            .unwrap()
+            .save_history(&history)
+            .unwrap();
+        let quote = &mut body["chart"]["result"][0]["indicators"]["quote"][0];
+        for field in ["open", "high", "low", "close"] {
+            quote[field][0] = json!(73.68);
+        }
+        quote["volume"][0] = json!(0);
+        quote["close"][1] = json!(124);
+
+        let (endpoint, server) = serve_yahoo(200, &body.to_string());
+        let client = YahooClient {
+            client: Client::builder().no_proxy().build().unwrap(),
+            endpoint,
+        };
+        let saved = data_collect::latest_histories(std::slice::from_ref(&path)).remove("PZU");
+        data_collect::collect_history(&client, symbols, &instrument, directory.path(), saved, now)
+            .await
+            .unwrap();
+        server.join().unwrap();
+        let saved = data_collect::latest_histories(&[path])
+            .remove("PZU")
+            .unwrap();
+        assert_eq!(saved.history.candles[0], history.candles[0]);
+        assert_eq!(saved.history.candles[1].close, 124.into());
+        assert_eq!(saved.history.candles.len(), 3);
+    }
 }
