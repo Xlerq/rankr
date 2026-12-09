@@ -5,8 +5,8 @@ use std::{fmt::Display, path::PathBuf, sync::Arc};
 use axum::{
     Router,
     extract::{Path, Query, State},
-    http::StatusCode,
-    response::Html,
+    http::{StatusCode, header},
+    response::{Html, IntoResponse},
     routing::get,
 };
 use chrono::{Datelike, NaiveDate, Utc};
@@ -23,9 +23,16 @@ use crate::{
 struct PageState {
     archives: Arc<ArchiveIndex>,
     company_codes: Arc<Vec<String>>,
+    archive_date: Option<NaiveDate>,
 }
 
-fn router(archives: ArchiveIndex) -> Router {
+impl PageState {
+    fn as_of(&self) -> NaiveDate {
+        self.archive_date.unwrap_or_else(|| Utc::now().date_naive())
+    }
+}
+
+fn router(archives: ArchiveIndex, archive_date: Option<NaiveDate>) -> Router {
     let archives = Arc::new(archives);
     let company_codes = Arc::new(archives.classifications.keys().cloned().collect());
     Router::new()
@@ -34,27 +41,82 @@ fn router(archives: ArchiveIndex) -> Router {
         .route("/sezonowosc", get(seasonality))
         .route("/historia", get(history))
         .route("/shorty", get(shorts))
+        .route("/assets/chart-ui.js", get(chart_ui_loader))
+        .route("/assets/rankr_chart_ui.js", get(chart_ui_bindings))
+        .route("/assets/rankr_chart_ui_bg.wasm", get(chart_ui_wasm))
         .with_state(PageState {
             archives,
             company_codes,
+            archive_date,
         })
 }
 
-pub async fn serve(directory: PathBuf) -> std::io::Result<()> {
-    let app = tokio::task::spawn_blocking(move || {
-        let (mut archives, mut rankings) = ArchiveIndex::scan(&directory)?;
-        match archive_index(&directory, &archives, Utc::now()) {
-            Ok(Some(path)) => {
-                eprintln!("Ranking saved: {}", path.display());
-                rankings.push(path);
+const CHART_UI: &str = r#"<script type="module" src="/assets/chart-ui.js"></script>"#;
+
+async fn chart_ui_loader() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/javascript")],
+        "import init from './rankr_chart_ui.js'; await init();",
+    )
+}
+
+async fn chart_ui_bindings() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/javascript")],
+        include_str!("../assets/rankr_chart_ui.js"),
+    )
+}
+
+async fn chart_ui_wasm() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "application/wasm")],
+        include_bytes!("../assets/rankr_chart_ui_bg.wasm").as_slice(),
+    )
+}
+
+pub async fn serve(directory: PathBuf, offline: bool) -> std::io::Result<()> {
+    let database = if offline {
+        None
+    } else {
+        crate::surreal::RankingDatabase::from_env().map_err(std::io::Error::other)?
+    };
+    let (mut archives, rankings) = tokio::task::spawn_blocking(move || {
+        let (archives, mut rankings) = ArchiveIndex::scan(&directory)?;
+        if !offline {
+            match archive_index(&directory, &archives, Utc::now()) {
+                Ok(Some(path)) => {
+                    eprintln!("Ranking saved: {}", path.display());
+                    rankings.push(path);
+                }
+                Ok(None) => eprintln!("No ranking data to archive"),
+                Err(error) => eprintln!("Ranking history error: {error:#}"),
             }
-            Ok(None) => eprintln!("No ranking data to archive"),
-            Err(error) => eprintln!("Ranking history error: {error:#}"),
         }
-        archives.load_scores(rankings);
-        Ok::<_, std::io::Error>(router(archives))
+        Ok::<_, std::io::Error>((archives, rankings))
     })
     .await??;
+    let (archives, latest_date) = if let Some(database) = database {
+        let snapshots = database.sync(rankings).await.map_err(|error| {
+            std::io::Error::other(format!("Ranking history in SurrealDB: {error:#}"))
+        })?;
+        eprintln!("Ranking history loaded from SurrealDB");
+        let latest_date = archives.load_snapshots(snapshots);
+        (archives, latest_date)
+    } else {
+        tokio::task::spawn_blocking(move || {
+            let latest_date = archives.load_scores(rankings);
+            (archives, latest_date)
+        })
+        .await?
+    };
+    let archive_date = if offline {
+        Some(latest_date.ok_or_else(|| {
+            std::io::Error::other("offline mode requires a saved ranking in the archive")
+        })?)
+    } else {
+        None
+    };
+    let app = router(archives, archive_date);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:3000").await?;
     eprintln!("rankr: http://127.0.0.1:3000/");
     axum::serve(listener, app).await?;
@@ -62,7 +124,8 @@ pub async fn serve(directory: PathBuf) -> std::io::Result<()> {
 }
 
 async fn index(State(state): State<PageState>) -> Result<Html<String>, (StatusCode, &'static str)> {
-    let as_of = Utc::now().date_naive();
+    let archive_date = state.archive_date;
+    let as_of = state.as_of();
     let ranking = tokio::task::spawn_blocking(move || rank_index(&state.archives, as_of))
         .await
         .map_err(server_error)?;
@@ -73,14 +136,14 @@ async fn index(State(state): State<PageState>) -> Result<Html<String>, (StatusCo
             skipped.reason
         );
     }
-    Ok(Html(render(&ranking.rows)))
+    Ok(Html(render(&ranking.rows, archive_date)))
 }
 
 async fn company_data(
     state: PageState,
     code: String,
 ) -> Result<(CompanyCard, NaiveDate), (StatusCode, &'static str)> {
-    let as_of = Utc::now().date_naive();
+    let as_of = state.as_of();
     let card = tokio::task::spawn_blocking(move || scorecard::load(&state.archives, &code, as_of))
         .await
         .map_err(server_error)?
@@ -160,7 +223,7 @@ async fn seasonality(
 async fn shorts(
     State(state): State<PageState>,
 ) -> Result<Html<String>, (StatusCode, &'static str)> {
-    let as_of = Utc::now().date_naive();
+    let as_of = state.as_of();
     let board = tokio::task::spawn_blocking(move || {
         crate::weekly_shorts::board(&state.archives, &state.company_codes, as_of)
     })
@@ -191,7 +254,10 @@ fn document(title: &str, body: &str) -> String {
     )
 }
 
-fn render(rows: &[RankingRow]) -> String {
+fn render(rows: &[RankingRow], archive_date: Option<NaiveDate>) -> String {
+    let archive = archive_date
+        .map(|date| format!(r#"<p class="view-guide">Archiwum · {date} UTC</p>"#))
+        .unwrap_or_default();
     let guide = if rows.iter().any(|row| row.sentiment_score.is_none()) {
         r#"<p class="view-guide">Sentyment wymaga odczytów KNF z bieżącego i poprzedniego tygodnia ISO. Gdy brakuje odczytu, wynik wstępny obejmuje fundament i technikę. Pełne wyniki są wyświetlane najpierw.</p>"#
     } else {
@@ -229,7 +295,7 @@ fn render(rows: &[RankingRow]) -> String {
         &format!(
             r#"
 <header class="page-heading"><h1>Ranking spółek</h1></header>
-{buttons}{guide}<div class="table-panel"><table class="ranking"><thead><tr>
+{buttons}{archive}{guide}<div class="table-panel"><table class="ranking"><thead><tr>
 <th scope="col">Spółka</th><th scope="col">Sektor</th><th scope="col">Fundament</th><th scope="col">Technika</th><th scope="col">Sentyment</th><th scope="col">Wynik</th>
 </tr></thead><tbody>{body}</tbody></table></div>"#,
             buttons = global_links("", None)
@@ -345,10 +411,7 @@ fn render_chart(card: &CompanyCard, codes: &[String]) -> String {
         &card.currency,
         &card.saved_scores,
     ));
-    body.push_str(&format!(
-        "<script>{}</script>",
-        include_str!("history_chart.js")
-    ));
+    body.push_str(CHART_UI);
     document(
         &format!("{} — historia punktów", card.scores.row.code),
         &body,
@@ -374,9 +437,7 @@ fn render_seasonality(
         let data = crate::seasonality::calculate(&card.closes, as_of)?;
         body.push_str(&format!("<div class=\"season-summary\"><h2>{} {} · średni zwrot</h2><strong>{}</strong><span>{}</span></div>", crate::seasonality::month_name(as_of.month()), as_of.year(), decimal(data.mean, true), years_label(data.years)));
         body.push_str(&crate::charts::render_seasonality(&data, as_of.year()));
-        body.push_str("<script>");
-        body.push_str(include_str!("seasonality_chart.js"));
-        body.push_str("</script>");
+        body.push_str(CHART_UI);
     }
     Ok(document(
         &format!("{} — sezonowość", card.scores.row.code),

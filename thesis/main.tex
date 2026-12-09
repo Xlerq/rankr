@@ -53,15 +53,6 @@
 \renewcommand{\tabularxcolumn}[1]{>{\RaggedRight\arraybackslash}p{#1}}
 
 \graphicspath{{assets/}}
-\newcommand{\AppScreenshot}[2]{%
-    \IfFileExists{#1}{%
-        \includegraphics[width=\linewidth,height=0.46\textheight,keepaspectratio]{#1}%
-    }{%
-        \fbox{\parbox[c][#2][c]{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}{%
-            \centering Miejsce na zrzut ekranu\par\smallskip\small\nolinkurl{#1}%
-        }}%
-    }%
-}
 \newcommand{\BibliographyGroup}[1]{%
     \Needspace{6\baselineskip}%
     \item[]\hspace*{-\leftmargin}\textbf{#1}%
@@ -197,7 +188,7 @@ Porównanie spółek giełdowych wymaga połączenia informacji o ich finansach,
 
 Projekt obejmuje koszyk 20 spółek zapisany w mapie WIG20 dołączonej do programu. Aplikacja pobiera dane, zapisuje je lokalnie i oblicza ocenę z trzech rodzin punktów. Dane finansowe opisują kondycję spółki, historia cen pozwala ocenić sezonowość i trend, a rejestr KNF pokazuje zmiany ujawnionych pozycji krótkich. Użytkownik może przejść od zbiorczego rankingu do danych i reguł użytych w ocenie wybranej spółki.
 
-Praca przedstawia źródła danych, organizację aplikacji, reguły punktacji i sposób prezentacji wyników. Obejmuje także stan archiwum i plan porównania ocen z późniejszymi zwrotami. Horyzont 3--12 miesięcy dotyczy tej planowanej oceny. Analiza makroekonomiczna jest opcjonalnym rozszerzeniem projektu.
+Praca przedstawia źródła danych, organizację aplikacji, reguły punktacji i sposób prezentacji wyników. Omawia też testy programu i przykładowe porównanie zapisanych ocen z późniejszymi zwrotami. Horyzont 3--12 miesięcy dotyczy planowanej oceny przydatności rankingu. Analiza makroekonomiczna jest opcjonalnym rozszerzeniem projektu.
 
 \cleardoublepage
 \chapter{Analiza problemu i źródła danych}
@@ -442,7 +433,7 @@ rankr/
 
 Plik \texttt{raw.json} przechowuje treść odpowiedzi oraz informacje o jej źródle i pobraniu. Dla fundamentów zapisuje się odpowiedzi zawierające nowe dane oraz odpowiedzi odrzucone przez parser. Każdą stronę rejestru KNF archiwizuje się raz, a przetworzone dane zapisuje się osobno dla każdej spółki. Dla cen zapisywana jest surowa odpowiedź z pierwszego importu oraz odpowiedzi odrzucone podczas odświeżania.
 
-Alternatywą dla osobnych plików jest lokalna baza SQLite, która przechowuje tabele i indeksy w jednym pliku i nie wymaga osobnego serwera \cite{sqlite}. JSON pozwala bezpośrednio przeglądać zapisane obserwacje i korzystać z istniejących struktur programu. Po pobraniu danych serwer jednokrotnie przeszukuje archiwum i indeksuje ścieżki do plików. Przy obliczaniu rankingu otwiera pliki z indeksu, a karta spółki korzysta z tej samej punktacji i czyta dane wybranego emitenta.
+Po pobraniu danych serwer indeksuje pliki źródłowe i korzysta z tego indeksu przy obliczaniu rankingu oraz wyświetlaniu karty spółki. SurrealDB służy do przechowywania historii ocen. Po połączeniu z bazą serwer przesyła przez HTTP zapisane rankingi, a baza umieszcza każdy ranking w osobnym rekordzie tabeli \texttt{ranking\_snapshot} \cite{surrealdb}. Nazwa katalogu identyfikuje rekord, więc ponowny import pomija rankingi już obecne w bazie. Widok historii korzysta z odczytanych rekordów, a pliki JSON umożliwiają również otwarcie lokalnego archiwum.
 
 \section{Zasady aktualizacji i obsługa błędów}
 
@@ -467,6 +458,7 @@ Część & Odpowiedzialność & Przykładowy moduł \\
 \midrule
 Pobieranie & Sprawdzenie aktualności i żądania do źródeł & \texttt{data\_refresh} \\
 Odczyt i zapis & Interpretacja odpowiedzi oraz pliki lokalne & \texttt{parser}, \texttt{storage} \\
+Historia ocen & Import i odczyt zapisanych rankingów & \texttt{surreal}, \texttt{company\_archive} \\
 Punktacja & Wyniki rodzin i połączenie ich w ranking & \texttt{ranking} \\
 Prezentacja & Widoki HTML i wykresy SVG & \texttt{page}, \texttt{charts} \\
 \bottomrule
@@ -475,7 +467,7 @@ Prezentacja & Widoki HTML i wykresy SVG & \texttt{page}, \texttt{charts} \\
 
 Strona główna pokazuje tabelę z kodem spółki, sektorem, trzema ocenami i ich sumą. Pusta komórka oznacza brak wyniku, a liczba zero pozostaje widoczna jako \texttt{0}. Wiersz prowadzi do karty spółki, na której są punkty i dane użyte do ich obliczenia. Widok sezonowości pokazuje przebieg cen w bieżącym miesiącu i ścieżki średnie z lat wcześniejszych. Widok historii punktów zestawia świece cenowe z zapisanymi ocenami na wspólnej osi czasu. Tablica KNF porównuje tygodniowe sumy ujawnionych pozycji krótkich dla wszystkich spółek.
 
-Serwer generuje dokumenty HTML i wykresy w formacie SVG. Format ten zapisuje elementy obrazu, takie jak linie, kształty i napisy, w postaci wektorowej \cite{w3csvg}. Kod JavaScript w przeglądarce obsługuje podgląd wartości po wskazaniu punktu w sezonowości oraz podgląd, przesuwanie i powiększanie wykresu historii. Punktacja jest liczona w Rust na serwerze.
+Serwer w Rust pobiera dane, oblicza punktację oraz generuje dokumenty HTML i początkową postać wykresów SVG. Format SVG opisuje linie, kształty i napisy jako elementy wektorowe \cite{w3csvg}. Kod interakcji z wykresami napisano w Rust i skompilowano do WebAssembly, czyli formatu kodu wykonywanego w przeglądarce. Moduł wyświetla wartości po wskazaniu punktu i aktualizuje zakres oraz skalę wykresu historii. Krótki skrypt uruchamia moduł, a kod JavaScript generowany przez \texttt{wasm-bindgen} umożliwia mu odczytywanie zdarzeń i zmienianie elementów strony \cite{wasmbindgen}.
 
 \cleardoublepage
 \chapter{Model danych}
@@ -601,7 +593,7 @@ Instalacja wymaga Rust w wersji co najmniej 1.89. Polecenia instalacji z katalog
 cargo install --path importer --locked
 rankr
 \end{verbatim}
-Po odświeżeniu danych strona jest dostępna pod adresem \url{http://127.0.0.1:3000/}. Program nie wymaga argumentów ani konfiguracji bazy danych.
+Po odświeżeniu danych strona jest dostępna pod adresem \url{http://127.0.0.1:3000/}. Połączenie z SurrealDB konfiguruje się przez zmienne \path{RANKR_SURREAL_URL}, \path{RANKR_SURREAL_USER} i \path{RANKR_SURREAL_PASSWORD}. Bez tej konfiguracji program odczytuje historię z plików. Opcja \texttt{--offline} otwiera zapisane archiwum bez aktualizacji danych.
 
 \section{Przetwarzanie danych}
 
@@ -615,15 +607,15 @@ Tabela rankingu i karta spółki korzystają z tej samej funkcji obliczającej p
 
 \begin{figure}[htbp]
 \centering
-\AppScreenshot{screenshots/frontend-ranking.png}{48mm}
-\caption{Strona główna aplikacji z rankingiem spółek. Tabela pokazuje sektor, punkty poszczególnych rodzin i wynik końcowy. Kliknięcie wiersza otwiera kartę spółki.}
+\includegraphics[width=\linewidth]{screenshots/mainpage.png}
+\caption{Strona główna rankingu. Allegro i Dino Polska mają po 7 punktów. Przy remisie o kolejności wierszy decyduje kod spółki.}
 \label{fig:app-ranking}
 \end{figure}
 
 \begin{figure}[htbp]
 \centering
-\AppScreenshot{screenshots/frontend-karta-spolki.png}{62mm}
-\caption{Karta wybranej spółki. Pod punktami widoczne są dane użyte do oceny, w tym wskaźniki, kwoty źródłowe i daty odczytów.}
+\includegraphics[width=\linewidth]{screenshots/scorecard.png}
+\caption{Karta Dino Polska (DINOPL). Wynik 7 punktów składa się z 4 punktów fundamentalnych, 2 technicznych i 1 punktu za zmianę ujawnionych pozycji krótkich.}
 \label{fig:app-company}
 \end{figure}
 
@@ -631,8 +623,8 @@ Na wykresie historii wspólna oś łączy daty dostępnych świec i zapisanych w
 
 \begin{figure}[htbp]
 \centering
-\AppScreenshot{screenshots/frontend-historia-punktow.png}{56mm}
-\caption{Historia punktów wybranej spółki. Świece cenowe i słupki zapisanych ocen mają wspólną oś czasu. Wskazanie świecy odsłania datę i dane sesji.}
+\includegraphics[width=\linewidth]{screenshots/score_history.png}
+\caption{Historia cen i punktacji Allegro. Górny panel przedstawia dzienne świece cenowe, a dolny zapisane wyniki końcowe na wspólnej osi czasu.}
 \label{fig:app-history}
 \end{figure}
 
@@ -644,7 +636,21 @@ Widok sezonowości podaje miesięczny zwrot historyczny i pokazuje przebieg cen 
 
 \section{Sprawdzenie programu}
 
-% TODO(thesis): Uzupełnić rozdział o sprawdzeniu poprawności programu.
+Testy automatyczne uruchomiono na przygotowanych plikach wejściowych i lokalnym serwerze testowym. Sprawdzono odczyt prawidłowych odpowiedzi, odrzucanie uciętej historii cen oraz zachowanie wcześniejszego pliku po błędzie odświeżania. Testy punktacji obejmują wartości na progach i tuż po obu ich stronach, wybór obserwacji KNF z dwóch kolejnych tygodni oraz przypadek brakującej składowej. Testy widoków sprawdzają zgodność punktów w tabeli i na karcie spółki, odczyt zapisanych ocen oraz rozróżnienie między zerem a brakiem wyniku. Osobny test obejmuje ograniczenie przesuwania i powiększania wykresu historii do zakresu danych.
+
+Do uruchomienia podstawowych testów użyto polecenia
+\begin{verbatim}
+cargo test --workspace --locked --offline
+\end{verbatim}
+Test integracyjny pobierający dokumenty ze stron banków jest domyślnie pomijany. Do jego uruchomienia potrzebne są aktywne połączenie z tymi serwisami oraz program \texttt{pdftotext}.
+
+Na lokalnym serwerze SurrealDB 3.0.5 sprawdzono zapis i odczyt punktacji, zachowanie zera i brakującej oceny oraz ponowny import tego samego rankingu. W Chromium sprawdzono zmianę zakresu i spółki, przesuwanie i powiększanie historii oraz odczyt wartości na obu wykresach.
+
+\subsection{Sprawdzenie wyniku Allegro}
+
+Wynik widoczny na stronie głównej (rys.~\ref{fig:app-ranking}) sprawdzono na podstawie zapisu rankingu z 9 grudnia 2026 r., z godziny 11:20 UTC. Dla Allegro zapis zawiera 4 punkty fundamentalne oraz 2 punkty techniczne. W ostatnim odczycie rejestru z poprzedniego tygodnia, z 6 grudnia, suma ujawnionych pozycji krótkich wynosiła $0{,}50\%$ kapitału podstawowego spółki. Odczyt z 9 grudnia zawierał pustą listę wpisów, której program przypisał sumę zero. Spadek sumy daje $+1$ punkt sentymentu, a niezależne zsumowanie składowych, $4+2+1=7$, daje wartość zgodną z plikiem rankingu i tabelą.
+
+Na wykresie historii (rys.~\ref{fig:app-history}) można zobaczyć, jak zapisane punkty zmieniały się obok kolejnych notowań Allegro. Świece są widoczne również przed pierwszą oceną w archiwum. Wspólna oś pozwala zestawić datę oceny z późniejszym ruchem ceny, a pomiar zwrotu wymaga wyznaczenia sesji początkowej i końcowej.
 
 \section{Ograniczenia}
 \label{sec:limitations}
@@ -657,41 +663,42 @@ Program korzysta ze stałej mapy spółek. Zmiany składu indeksu ograniczają w
 
 \section{Ocena przydatności rankingu}
 
-Przy uruchomieniu, po próbie odświeżenia danych, program zapisuje dostępne wiersze rankingu wraz z datą UTC, czasem obliczenia, wersją punktacji i wynikami poszczególnych rodzin. Kolejne uruchomienia zachowują osobne pliki. Wykres wybiera ostatni zapis z danego dnia dla spółki i rysuje słupek, gdy dostępny jest wynik końcowy.
+Przy uruchomieniu, po próbie odświeżenia danych, program zapisuje dostępne wiersze rankingu wraz z datą UTC, czasem obliczenia, wersją punktacji i wynikami poszczególnych rodzin. Kolejne uruchomienia zachowują osobne zapisy. Wykres wybiera ostatni zapis z danego dnia dla spółki i rysuje słupek, gdy dostępny jest wynik końcowy.
 
-\subsection{Stan zebranego archiwum}
+\subsection{Porównanie historyczne Allegro i Dino Polska}
 
-Przegląd lokalnego archiwum objął zapisy od 29 października do 2 grudnia 2026 r. W tym okresie zgromadzono 45 plików rankingu z 22 dni UTC. Dla każdej daty wybrano ostatni plik według czasu obliczenia i policzono wiersze z uzupełnionym wynikiem końcowym. Tak otrzymano 440 ocen spółek, po 20 na każdy z 22 dni. Rozkład wersji przedstawia tabela~\ref{tab:ranking-archive}.
+Backtest polega na sprawdzeniu reguł na danych historycznych z zachowaniem kolejności zdarzeń. W tym przykładzie porównano oceny zapisane 20 listopada 2026 r. o 19:59 UTC według reguł wersji \texttt{v2-weekly-sentiment} z późniejszymi notowaniami. Dla obu spółek przyjęto jako punkt startowy skorygowaną cenę zamknięcia z pierwszej sesji po zapisie, 23 listopada. Cenę końcową odczytano na zamknięciu dziesiątej kolejnej sesji po sesji początkowej, 7 grudnia. Zwrot obliczono przez podzielenie ceny końcowej przez początkową i odjęcie jedności. Tabela~\ref{tab:short-return-example} podaje zwroty bez kosztów transakcji.
 
 \begin{table}[htbp]
 \centering
-\caption{Pokrycie lokalnego archiwum rankingów do 2 grudnia 2026 r.}
-\label{tab:ranking-archive}
+\caption{Zapisane oceny z 20 listopada 2026 r. i późniejsze zwroty}
+\label{tab:short-return-example}
 \small
-\begin{tabularx}{\textwidth}{Xrr}
+\begin{tabularx}{\textwidth}{Xrrrr}
 \toprule
-Wersja punktacji & Pliki & Dni według ostatniego zapisu \\
+Spółka & Punkty & 23.11 (zł) & 07.12 (zł) & Zwrot \\
 \midrule
-\texttt{v1} & 20 & 7 \\
-\texttt{v2-weekly-sentiment} & 21 & 14 \\
-\texttt{v3-bank-fundamentals} & 4 & 1 \\
-\midrule
-Łącznie & 45 & 22 \\
+Allegro & 5 & $67{,}68$ & $71{,}12$ & $+5{,}08\%$ \\
+Dino Polska & 7 & $37{,}20$ & $36{,}63$ & $-1{,}53\%$ \\
 \bottomrule
 \end{tabularx}
+\par\smallskip
+\raggedright\footnotesize Źródło: obliczenia na podstawie zapisu rankingu aplikacji oraz skorygowanych cen zamknięcia z Yahoo Finance.
 \end{table}
 
-Obecną wersję punktacji zapisano w tym archiwum w jednym dniu. W dniu odczytu od pierwszego zapisu upłynęło niewiele ponad miesiąc, więc żadna obserwacja nie miała pełnego trzymiesięcznego okresu dalszych notowań. Zebrane dane dokumentują działanie archiwum i dostępność punktów. Ocena związku punktacji z późniejszymi zwrotami wymaga dłuższej obserwacji jednej wersji.
+Spółka Dino Polska zajmowała pierwsze miejsce w tym zapisie, a w badanym oknie kurs jej akcji spadł. Allegro miało niższą ocenę i w tym samym czasie zyskało. Przykład pokazuje, że kolejność według punktów może się różnić od kolejności późniejszych zwrotów w krótkim terminie. Datę dobrano do ilustracji tego zjawiska, dlatego wyniku nie można uogólnić na inne momenty ani użyć do oceny przewagi nad punktem odniesienia.
+
+% Źródło przykładu: rankings/2026-11-20_19-59-13.444757978Z/ranking.json
 
 \subsection{Plan porównania z późniejszymi zwrotami}
 
-Podstawowy okres porównania obejmie trzy miesiące. Dla każdej daty zostanie wybrany ostatni zapis danej wersji. Ceną początkową będzie skorygowane zamknięcie pierwszej sesji GPW po dacie rankingu, a końcową skorygowane zamknięcie pierwszej sesji przypadającej co najmniej trzy miesiące po sesji początkowej. Obserwacja wejdzie do porównania tylko wtedy, gdy zawiera pełny wynik i obie ceny. Dla każdej daty zostanie podana liczba spółek spełniających te warunki.
+Podstawowy okres porównania obejmie trzy miesiące. Dla każdej daty zostanie wybrany ostatni zapis danej wersji. Ceną początkową będzie skorygowane zamknięcie pierwszej sesji GPW po dacie rankingu, a końcową skorygowane zamknięcie pierwszej sesji przypadającej co najmniej trzy miesiące po sesji początkowej. Obserwacja wejdzie do porównania tylko wtedy, gdy zawiera pełny wynik i obie ceny. Punkty pochodzą z oryginalnego zapisu, dzięki czemu późniejsze zmiany danych i reguł nie zmieniają już analizowanej oceny.
 
 Dla każdej daty współczynnik korelacji rang Spearmana określi zgodność kolejności według punktów z kolejnością według późniejszych zwrotów. Przy remisie spółki otrzymają średnią rangę z zajętych miejsc \cite{nistspearman}. Dodatnia wartość wskaże, że w badanej grupie wyższe punkty zwykle towarzyszyły wyższym zwrotom. Jeśli punkty lub zwroty wszystkich spółek są jednakowe, współczynnik dla tej daty pozostaje nieokreślony.
 
 Osobno zostanie porównana średnia stopa zwrotu spółek z górnej i dolnej ćwiartki rankingu. Początkowa liczebność każdej grupy odpowiada jednej czwartej próby, zaokrąglonej w górę. Do grupy zostaną włączone także wszystkie spółki z wynikiem równym wynikowi na jej granicy. Daty z pokrywającymi się grupami zostaną pominięte w tym porównaniu.
 
-Punktem odniesienia będzie kolejność spółek według wcześniejszego zwrotu z 20 sesji, liczona wyłącznie z cen dostępnych przed datą rankingu. Porównanie obu kolejności obejmie te same spółki i daty. Wyniki zostaną przedstawione osobno dla każdej wersji punktacji. Ponieważ trzymiesięczne okna sąsiednich dat się nakładają, liczba zapisów będzie podawana jako liczba obserwacji, a wyniki zostaną opisane bez traktowania tych obserwacji jako niezależnych.
+Punktem odniesienia będzie kolejność spółek według wcześniejszego zwrotu z 20 sesji, liczonego z cen dostępnych przed datą rankingu. Porównanie obu kolejności obejmie te same spółki i daty. Wyniki zostaną przedstawione osobno dla każdej wersji punktacji. Trzymiesięczne okna sąsiednich dat nakładają się, więc ich wyniki mogą być zależne. Na dzień opracowania przykładu nie było jeszcze pełnego okna dla oceny trzymiesięcznej.
 
 % TODO(thesis): Uzupełnić wyniki porównania po zebraniu pełnych okien zwrotu.
 
@@ -700,7 +707,7 @@ Punktem odniesienia będzie kolejność spółek według wcześniejszego zwrotu 
 
 Przygotowano lokalną aplikację, która pobiera dane finansowe, historię cen i ujawnione pozycje krótkie oraz porządkuje 20 spółek według jawnych reguł. Karta spółki pozwala sprawdzić, z czego pochodzi ocena. Wykresy udostępniają sezonowość, ceny i historię punktów, a tablica KNF przedstawia tygodniowe zmiany ujawnionych pozycji krótkich.
 
-Zapis rankingu utrwala ocenę i wersję reguł z chwili uruchomienia programu. Jest to podstawa oceny zaproponowanej metody, gdy obserwacje osiągną wymagany horyzont. Dotychczasowe archiwum pozwala opisać pokrycie danych i rozróżnić okresy stosowania poszczególnych wersji.
+Testy potwierdziły działanie punktacji, zapisu i prezentacji wyników w sprawdzonych przypadkach. Porównanie Allegro i Dino Polska pokazało, że wysoka ocena może poprzedzać spadek ceny w krótkim terminie. Archiwum utrwala wynik i wersję reguł, dzięki czemu będzie można porównać oceny z późniejszymi zwrotami po upływie założonego horyzontu.
 
 \cleardoublepage
 \phantomsection
@@ -753,12 +760,6 @@ Autorzy biblioteki serde\_json.
 \newblock \url{https://docs.rs/serde_json/1.0.151/serde_json/}.
 \newblock Dostęp: 28.10.2026.
 
-\bibitem{sqlite}
-SQLite.
-\newblock \textit{About SQLite}.
-\newblock \url{https://www.sqlite.org/about.html}.
-\newblock Dostęp: 28.10.2026.
-
 \bibitem{decimal}
 Autorzy biblioteki rust\_decimal.
 \newblock \textit{Dokumentacja rust\_decimal, wersja 1.43.0}.
@@ -770,6 +771,18 @@ World Wide Web Consortium.
 \newblock \textit{About SVG}.
 \newblock \url{https://www.w3.org/Graphics/SVG/About}.
 \newblock Dostęp: 02.12.2026.
+
+\bibitem{surrealdb}
+Autorzy SurrealDB.
+\newblock \textit{SurrealDB Docs: HTTP protocol}.
+\newblock \url{https://surrealdb.com/docs/reference/protocols/http-protocol}.
+\newblock Dostęp: 09.12.2026.
+
+\bibitem{wasmbindgen}
+Autorzy biblioteki wasm-bindgen.
+\newblock \textit{The wasm-bindgen Guide: web-sys DOM hello world}.
+\newblock \url{https://wasm-bindgen.github.io/wasm-bindgen/examples/dom.html}.
+\newblock Dostęp: 09.12.2026.
 
 \BibliographyGroup{Literatura i materiały merytoryczne}
 
@@ -857,7 +870,7 @@ National Institute of Standards and Technology.
 \textbf{Słowa kluczowe:} GPW, WIG20, scoring, ranking, Rust, dane finansowe
 \\
 
-Praca opisuje lokalną aplikację webową \textit{rankr} w języku Rust do punktowego porównywania spółek z mapy WIG20 projektu. Program pobiera dane finansowe GPW / Notoria, dzienne ceny Yahoo Finance i ujawnione pozycje krótkie KNF. Zapisuje dane oraz kolejne rankingi lokalnie. Interfejs obejmuje tabelę rankingu, kartę spółki, wykres sezonowości, wykres cen i zapisanych punktów oraz tygodniową tablicę KNF. Serwer generuje widoki, a JavaScript obsługuje interakcję z wykresami. Opis obejmuje źródła danych, architekturę, reguły punktacji i ograniczenia. Ocena związku rankingu z późniejszymi zwrotami pozostaje do wykonania.
+Praca opisuje lokalną aplikację webową \textit{rankr} w języku Rust do punktowego porównywania spółek z mapy WIG20 projektu. Program pobiera dane finansowe GPW / Notoria, dzienne ceny Yahoo Finance i ujawnione pozycje krótkie KNF. Zapisuje dane oraz kolejne rankingi lokalnie. Interfejs obejmuje tabelę rankingu, kartę spółki, wykres sezonowości, wykres cen i zapisanych punktów oraz tygodniową tablicę KNF. Testy obejmują obliczanie punktów, zapis i prezentację wyników. Przykład Allegro i Dino Polska pokazuje rozbieżność między oceną a późniejszym zwrotem w krótkim terminie. Ocena w horyzoncie trzech miesięcy pozostaje do wykonania.
 
 \vfill
 \noindent\rule{\textwidth}{2pt}
@@ -875,7 +888,7 @@ Praca opisuje lokalną aplikację webową \textit{rankr} w języku Rust do punkt
 \textbf{Key words:} Warsaw Stock Exchange, WIG20, scoring, ranking, Rust, financial data
 \\
 
-This thesis describes \textit{rankr}, a local web application written in Rust for scoring companies in the project's WIG20 basket. The program collects GPW / Notoria financial data, Yahoo Finance daily prices and disclosed net short positions from the Polish Financial Supervision Authority (KNF). It stores both the source data and ranking snapshots locally. The interface includes a ranking table, a company scorecard, a seasonality chart, a combined price and score history chart, and a weekly KNF overview. The server renders the views, while JavaScript handles chart interactions. The thesis presents the data sources, architecture, scoring rules and limitations. The relationship between rankings and subsequent returns remains to be evaluated.
+This thesis describes \textit{rankr}, a local web application written in Rust for scoring companies in the project's WIG20 basket. The program collects GPW / Notoria financial data, Yahoo Finance daily prices and disclosed net short positions from the Polish Financial Supervision Authority (KNF). It stores both the source data and ranking snapshots locally. The interface includes a ranking table, a company scorecard, a seasonality chart, a combined price and score history chart, and a weekly KNF overview. Tests cover scoring, storage and presentation. The Allegro and Dino Polska example shows how scores and subsequent returns can diverge over a short period. Evaluation over a three-month horizon remains future work.
 
 \vfill
 \clearpage

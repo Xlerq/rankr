@@ -23,6 +23,7 @@ pub mod shorts;
 pub mod shorts_collect;
 pub mod source;
 pub mod storage;
+mod surreal;
 pub mod technical;
 mod weekly_shorts;
 mod yahoo;

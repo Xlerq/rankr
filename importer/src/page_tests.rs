@@ -59,11 +59,10 @@ fn ranking_preserves_order_and_fields_with_empty_null_and_numeric_zero() {
         sentiment_score: None,
         ..row("KETY", None)
     };
-    let html = ParsedHtml::parse_document(&render(&[
-        row("PGE", None),
-        row("KGHM", Some(0)),
-        provisional,
-    ]));
+    let html = ParsedHtml::parse_document(&render(
+        &[row("PGE", None), row("KGHM", Some(0)), provisional],
+        None,
+    ));
     assert_eq!(text(&html, "tbody .company-name"), ["PGE", "KGHM", "KETY"]);
     assert_eq!(text(&html, "tbody .final-score .score"), ["", "0", "0"]);
     assert_eq!(text(&html, ".provisional-label"), ["wstępny"]);
@@ -347,7 +346,7 @@ async fn axum_serves_ranking_card_and_polish_not_found() {
     write_json(directory.path(), "fundamentals.json", &report("KGHM"));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let app = router(ArchiveIndex::read(directory.path()).unwrap());
+    let app = router(ArchiveIndex::read(directory.path()).unwrap(), None);
     let server = tokio::spawn(async move {
         axum::serve(listener, app).await.unwrap();
     });

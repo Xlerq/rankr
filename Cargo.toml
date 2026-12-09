@@ -1,5 +1,6 @@
 [workspace]
-members = ["importer"]
+members = ["importer", "chart-ui"]
+default-members = ["importer"]
 resolver = "3"
 
 [workspace.package]

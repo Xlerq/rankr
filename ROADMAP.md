@@ -6,7 +6,7 @@ Lokalna aplikacja webowa porównuje spółki GPW według jawnych reguł punktowy
 
 Koszyk MVP obejmuje 20 spółek z mapy WIG20 dołączonej do programu. Aktualizacja składu indeksu wymaga zmiany mapy.
 
-`rankr` odświeża lokalne archiwum, zapisuje ranking na bieżący dzień UTC i udostępnia aplikację pod adresem `http://127.0.0.1:3000/`. Serwer Axum działa na Tokio, a aplikacja zapisuje dane w plikach JSON. Rust generuje strony HTML i wykresy SVG. JavaScript obsługuje interakcję z wykresami w przeglądarce.
+`rankr` odświeża lokalne archiwum, zapisuje ranking na bieżący dzień UTC i udostępnia aplikację pod adresem `http://127.0.0.1:3000/`. Serwer Axum działa na Tokio i odczytuje dane źródłowe z plików JSON. Po konfiguracji SurrealDB zapisuje i odczytuje tam historię rankingów. Rust generuje strony HTML i wykresy SVG, a moduł WebAssembly obsługuje interakcję z wykresami.
 
 Ranking łączy trzy rodziny punktów z wagami 1/1/1:
 

@@ -9,7 +9,7 @@ use std::{
 
 use anyhow::Context;
 use chrono::{DateTime, NaiveDate, Utc};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer, de::Error};
 
 use crate::{
     archive::{self, SkippedFile},
@@ -50,11 +50,41 @@ struct Identity {
     instrument: Option<CompanyCode>,
 }
 
+#[derive(Deserialize)]
+struct RankingRowSnapshot {
+    code: String,
+    final_score: Option<i8>,
+    technical_score: Option<i8>,
+    sentiment_score: Option<i8>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct RankingSnapshot {
+    computed_at: DateTime<Utc>,
+    #[serde(deserialize_with = "ranking_date")]
+    as_of: NaiveDate,
+    scoring_version: Option<String>,
+    rows: Vec<RankingRowSnapshot>,
+}
+
+fn ranking_date<'de, D: Deserializer<'de>>(deserializer: D) -> Result<NaiveDate, D::Error> {
+    let value = String::deserialize(deserializer)?;
+    // SurrealDB can return a date-only JSON string as a UTC timestamp.
+    value
+        .parse()
+        .or_else(|_| {
+            value
+                .parse::<DateTime<Utc>>()
+                .map(|timestamp| timestamp.date_naive())
+        })
+        .map_err(D::Error::custom)
+}
+
 impl ArchiveIndex {
     #[cfg(test)]
     pub fn read(directory: &Path) -> io::Result<Self> {
         let (mut index, rankings) = Self::scan(directory)?;
-        index.load_scores(rankings);
+        let _ = index.load_scores(rankings);
         Ok(index)
     }
 
@@ -122,35 +152,27 @@ impl ArchiveIndex {
         self.companies.iter()
     }
 
-    pub fn load_scores(&mut self, mut paths: Vec<PathBuf>) {
+    pub fn load_scores(&mut self, mut paths: Vec<PathBuf>) -> Option<NaiveDate> {
         paths.sort();
-        #[derive(Deserialize)]
-        struct Row {
-            code: String,
-            final_score: Option<i8>,
-            technical_score: Option<i8>,
-            sentiment_score: Option<i8>,
+        let mut snapshots = Vec::new();
+        for path in paths {
+            match read_json(&path) {
+                Ok(snapshot) => snapshots.push(snapshot),
+                Err(error) => self.skipped.push(SkippedFile {
+                    source_file: path,
+                    reason: format!("invalid ranking JSON: {error:#}"),
+                }),
+            }
         }
-        #[derive(Deserialize)]
-        struct Snapshot {
-            computed_at: DateTime<Utc>,
-            as_of: NaiveDate,
-            scoring_version: Option<String>,
-            rows: Vec<Row>,
-        }
+        self.load_snapshots(snapshots)
+    }
+
+    pub fn load_snapshots(&mut self, snapshots: Vec<RankingSnapshot>) -> Option<NaiveDate> {
         let mut daily = BTreeMap::<(String, NaiveDate), (DateTime<Utc>, Option<i8>)>::new();
         let mut bank_scores = BTreeMap::new();
-        for path in paths {
-            let snapshot: Snapshot = match read_json(&path) {
-                Ok(snapshot) => snapshot,
-                Err(error) => {
-                    self.skipped.push(SkippedFile {
-                        source_file: path,
-                        reason: format!("invalid ranking JSON: {error:#}"),
-                    });
-                    continue;
-                }
-            };
+        let mut latest_date = None;
+        for snapshot in snapshots {
+            latest_date = latest_date.max(Some(snapshot.as_of));
             let reconstructed = if matches!(
                 snapshot.scoring_version.as_deref(),
                 Some("v1" | "v2-weekly-sentiment")
@@ -190,6 +212,7 @@ impl ArchiveIndex {
                 .scores
                 .push(SavedScore { date, score });
         }
+        latest_date
     }
 }
 

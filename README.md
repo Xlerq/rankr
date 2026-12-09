@@ -22,6 +22,9 @@ The archive lives in `$XDG_DATA_HOME/rankr` or, by default,
 `$HOME/.local/share/rankr`. Set `RANKR_DATA_DIR` to an absolute path to use a
 different archive. You can start `rankr` from any working directory.
 
+Run `rankr --offline` to open an existing archive at the date of its latest
+saved ranking. This mode skips downloads and leaves the archive untouched.
+
 If upgrading from a version that used `data/collected`, copy that directory to
 the new archive location before the first launch. For the default location,
 run this from the directory containing the old `data/collected`:
@@ -33,7 +36,7 @@ cp -a data/collected/. "$HOME/.local/share/rankr/"
 ```
 
 Company codes, ISINs and Yahoo symbols come from `data/raw/wig20_symbols.csv`,
-embedded in the binary during compilation. No API keys or database are needed.
+embedded in the binary during compilation. Data sources require no API keys.
 
 ## Data refresh
 
@@ -82,6 +85,47 @@ running the program; there is no background schedule or historical backfill.
 Snapshots use the data available locally after that launch's refresh, including
 older data if some downloads failed. An archive error is printed to stderr and
 does not stop the web server. Keep a backup of the archive directory.
+
+### SurrealDB
+
+To store and read ranking history in SurrealDB, start a local SurrealDB 3.0.5
+server with persistent storage, then launch `rankr` with its address and system
+credentials. For a fresh local database, run this in the first terminal:
+
+```bash
+read -rs -p 'SurrealDB password: ' SURREAL_PASS; printf '\n'
+SURREAL_PASS="$SURREAL_PASS" surreal start --bind 127.0.0.1:8000 --user rankr \
+  "surrealkv://$HOME/.local/share/rankr-surreal"
+```
+
+In the terminal used to start the application:
+
+```bash
+export RANKR_SURREAL_URL=http://127.0.0.1:8000 RANKR_SURREAL_USER=rankr
+read -rs -p 'SurrealDB password: ' RANKR_SURREAL_PASSWORD; printf '\n'
+export RANKR_SURREAL_PASSWORD
+rankr
+```
+
+At startup the application creates the `rankr` namespace and database, imports
+existing ranking snapshots, and reads the history from `ranking_snapshot`.
+Each snapshot is keyed by its archive directory name, so repeated imports keep
+one record per snapshot. This setup expects a dedicated `rankr` database. Rankr
+reports configured database errors at startup. With no `RANKR_SURREAL_URL`, and
+in `--offline` mode, ranking history is read from the JSON archive. Prices,
+reports and KNF observations are always read from local files.
+
+### Chart code
+
+The chart interactions are written in Rust and compiled to WebAssembly. The
+server embeds the module and its generated browser bindings. After editing
+`chart-ui`, regenerate the bundled assets from the repository root:
+
+```bash
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.128 --locked
+bash scripts/build-chart-ui.sh
+```
 
 When changing scoring formulas, thresholds or weights, increment
 `SCORING_VERSION` in `importer/src/ranking.rs` to distinguish stored models.

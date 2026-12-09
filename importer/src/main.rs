@@ -2,17 +2,19 @@ use std::{env, io, path::PathBuf};
 
 #[tokio::main]
 async fn main() -> io::Result<()> {
+    let offline = env::args_os().nth(1).is_some_and(|arg| arg == "--offline");
     let directory = archive_directory(
         env::var_os("RANKR_DATA_DIR").map(PathBuf::from),
         env::var_os("XDG_DATA_HOME").map(PathBuf::from),
         env::var_os("HOME").map(PathBuf::from),
     )?;
-    eprintln!("Refreshing WIG20 data in {}", directory.display());
-    if let Err(error) = rankr::data_refresh::refresh(&directory).await {
-        eprintln!("Refresh error: {error:#}");
+    if !offline {
+        eprintln!("Refreshing WIG20 data in {}", directory.display());
+        if let Err(error) = rankr::data_refresh::refresh(&directory).await {
+            eprintln!("Refresh error: {error:#}");
+        }
     }
-    // Await the whole refresh before opening the listening socket.
-    rankr::page::serve(directory).await
+    rankr::page::serve(directory, offline).await
 }
 
 fn archive_directory(
