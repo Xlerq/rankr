@@ -182,12 +182,12 @@ fn bank_card_and_ranking_use_the_same_four_indicators() {
     let html = ParsedHtml::parse_document(&render_company(&current));
     assert_eq!(
         text(&html, "[data-metric=roe_ttm] .fundamental-comparison dd"),
-        ["16,68%", "19,41%"]
+        ["16,68%", "19,54%"]
     );
     assert_eq!(text(&html, "[data-metric=roe_ttm] .score"), ["−1"]);
     assert_eq!(
         text(&html, "[data-metric=roe_ttm] .fundamental-comparison dt"),
-        ["Wskaźnik", "Średnia w branży"]
+        ["Wskaźnik", "Mediana w branży"]
     );
     assert!(
         !text(&html, ".band dt")
@@ -300,7 +300,7 @@ fn card_exposes_report_units_amounts_ratios_and_technical_explanation() {
 }
 
 #[test]
-fn frozen_gics_averages_match_ranking_and_ignore_new_peer_reports() {
+fn frozen_gics_medians_match_ranking_and_ignore_new_peer_reports() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     let write = |path: &str, code: &str, income| {
@@ -318,11 +318,11 @@ fn frozen_gics_averages_match_ranking_and_ignore_new_peer_reports() {
     let html = ParsedHtml::parse_document(&render_company(&before));
     assert_eq!(
         text(&html, "[data-metric=net_margin] dd"),
-        ["500", "1000", "50%", "33,4%"]
+        ["500", "1000", "50%", "40,72%"]
     );
     assert_eq!(
         text(&html, "[data-metric=net_margin] .fundamental-comparison dt"),
-        ["Wskaźnik", "Średnia w branży"]
+        ["Wskaźnik", "Mediana w branży"]
     );
     let fundamental_panel = text(&html, ".band:first-of-type").join(" ");
     for label in ["Okres raportu", "Grupa GICS", "Data odczytu UTC"] {
@@ -343,7 +343,7 @@ fn frozen_gics_averages_match_ranking_and_ignore_new_peer_reports() {
         after.scores.row.fundamental_score
     );
 
-    for (income, expected, label) in [(350, 0, "0"), (290, -1, "−1")] {
+    for (income, expected, label) in [(420, 0, "0"), (350, -1, "−1")] {
         write("CDR/fundamentals.json", "CDPROJEKT", income);
         let scored = load();
         assert_eq!(
@@ -359,6 +359,30 @@ fn frozen_gics_averages_match_ranking_and_ignore_new_peer_reports() {
         let html = ParsedHtml::parse_document(&render_company(&scored));
         assert_eq!(text(&html, "[data-metric=net_margin] .score"), [label]);
     }
+}
+
+#[test]
+fn dispersed_gics_benchmarks_stay_unscored_instead_of_using_fixed_thresholds() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut input = report("DINOPL");
+    input["fetched_at"] = json!("2026-12-08T17:00:00Z");
+    write_json(directory.path(), "fundamentals.json", &input);
+    let index = ArchiveIndex::read(directory.path()).unwrap();
+    let company = scorecard::load(&index, "DINOPL", crate::gics_norms::FROZEN_ON).unwrap();
+    let html = ParsedHtml::parse_document(&render_company(&company));
+    let points = &company.scores.fundamental.as_ref().unwrap().0;
+    assert_eq!(points.net_margin_points, Some(1));
+    assert_eq!(points.equity_ratio_points, None);
+    assert_eq!(points.debt_to_equity_points, None);
+    assert_eq!(points.ocf_to_net_income_points, None);
+    assert_eq!(
+        text(
+            &html,
+            "[data-metric=debt_to_equity] .fundamental-comparison dd"
+        ),
+        ["0,75", ""]
+    );
+    assert_eq!(text(&html, "[data-metric=debt_to_equity] .score"), [""]);
 }
 
 #[test]

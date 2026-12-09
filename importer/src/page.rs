@@ -624,12 +624,12 @@ fn render_fundamental(card: &CompanyCard) -> String {
         return String::new();
     };
     let [
-        net_margin_mean,
-        operating_margin_mean,
-        equity_mean,
-        debt_mean,
-        cash_flow_mean,
-    ] = p.industry_averages;
+        net_margin_benchmark,
+        operating_margin_benchmark,
+        equity_benchmark,
+        debt_benchmark,
+        cash_flow_benchmark,
+    ] = p.benchmarks.unwrap_or([None; 5]);
     let f = &snapshot.fundamentals;
     let unit = format!("{} × {}", f.currency, f.unit_multiplier);
     let mut body = String::new();
@@ -643,7 +643,7 @@ fn render_fundamental(card: &CompanyCard) -> String {
             ),
             p.net_margin_points,
             p.ratios.net_margin,
-            net_margin_mean,
+            net_margin_benchmark,
             true,
             &unit,
             &[
@@ -659,7 +659,7 @@ fn render_fundamental(card: &CompanyCard) -> String {
             ),
             p.operating_margin_points,
             p.ratios.operating_margin,
-            operating_margin_mean,
+            operating_margin_benchmark,
             true,
             &unit,
             &[
@@ -676,7 +676,7 @@ fn render_fundamental(card: &CompanyCard) -> String {
         ),
         p.equity_ratio_points,
         p.ratios.equity_ratio,
-        equity_mean,
+        equity_benchmark,
         true,
         &unit,
         &[
@@ -693,7 +693,7 @@ fn render_fundamental(card: &CompanyCard) -> String {
             ),
             p.debt_to_equity_points,
             p.ratios.debt_to_equity,
-            debt_mean,
+            debt_benchmark,
             false,
             &unit,
             &[
@@ -710,7 +710,7 @@ fn render_fundamental(card: &CompanyCard) -> String {
             ),
             p.ocf_to_net_income_points,
             p.ratios.ocf_to_net_income,
-            cash_flow_mean,
+            cash_flow_benchmark,
             false,
             &unit,
             &[
@@ -757,14 +757,14 @@ fn render_bank_fundamental(bank: &crate::bank_fundamentals::BankPoints) -> Strin
                 percent(value)
             }
         };
-        let label = if bank.uses_industry_averages {
-            "Średnia w branży"
+        let label = if bank.uses_gics_benchmarks {
+            "Mediana w branży"
         } else {
             "Mediana banków"
         };
         let comparison = [
             datum("Wskaźnik", &value(metric.value_pct)),
-            datum(label, &value(metric.reference_pct)),
+            datum(label, &metric.reference_pct.map(value).unwrap_or_default()),
         ]
         .concat();
         let amounts = match index {
@@ -789,7 +789,7 @@ fn render_bank_fundamental(bank: &crate::bank_fundamentals::BankPoints) -> Strin
         };
         body.push_str(&fundamental_metric(
             heading,
-            Some(metric.points),
+            metric.points,
             &amounts,
             &comparison,
         ));
@@ -801,7 +801,7 @@ fn metric(
     heading: (&str, &str, &str),
     points: Option<i8>,
     ratio: Option<Decimal>,
-    industry_average: Option<Decimal>,
+    benchmark: Option<crate::gics_norms::Benchmark>,
     percent: bool,
     unit: &str,
     amounts: &[(&str, Option<Decimal>)],
@@ -814,12 +814,14 @@ fn metric(
         ));
     }
     let mut comparison = datum("Wskaźnik", &card_decimal(ratio, percent));
-    if let Some(average) = industry_average {
+    if let Some(benchmark) = benchmark {
         let places = if percent { 2 } else { 4 };
-        let average = format_decimal(Some(average), percent, places).replace('.', ",");
-        comparison.push_str(&datum("Średnia w branży", &average));
-    } else if ratio.is_some() {
+        let median = format_decimal(Some(benchmark.median), percent, places).replace('.', ",");
+        comparison.push_str(&datum("Mediana w branży", &median));
+    } else if points.is_some() {
         comparison.push_str(&datum("Punkt odniesienia", "Progi stałe"));
+    } else if ratio.is_some() {
+        comparison.push_str(&datum("Mediana w branży", ""));
     }
     fundamental_metric(heading, points, &inputs, &comparison)
 }

@@ -512,7 +512,7 @@ Przykładowo odczyt KNF może zawierać pustą listę pozycji. Jest to poprawna 
 
 \section{Punkty fundamentalne}
 
-Program oblicza do pięciu wskaźników z raportu. Każdy dostępny wskaźnik dostaje $-1$, $0$ lub $+1$, a wynik rodziny jest sumą tych punktów. Od 9 grudnia 2026 r. punktem odniesienia jest stała średnia dla grupy GICS i wskaźnika. Wcześniejsze zapisy zachowują własne wersje zasad.
+Program oblicza do pięciu wskaźników z raportu. Wskaźnik z dostępnymi danymi i ustaloną normą dostaje $-1$, $0$ lub $+1$. Wynik rodziny jest sumą przyznanych punktów. W wersji \texttt{v7-frozen-gics-medians} punkt odniesienia stanowi mediana średnich spółek. Wcześniejsze zapisy zachowują własne wersje zasad.
 
 Marża netto mierzy część przychodów, która odpowiada wynikowi netto, a marża operacyjna dotyczy wyniku z działalności operacyjnej. Udział kapitału pokazuje, jaka część aktywów ma pokrycie w kapitale własnym. Relacja zobowiązań do kapitału wymaga obu części zobowiązań, długo- i krótkoterminowej. Relacja przepływów do wyniku pomaga ocenić, ile gotówki z działalności operacyjnej przypada na jednostkę zysku netto. Program liczy ją przy dodatnim zysku netto. Brak potrzebnej kwoty lub zerowy mianownik daje \texttt{null}. Brak wszystkich punktów oznacza brak wyniku rodziny.
 
@@ -521,28 +521,28 @@ Marża netto mierzy część przychodów, która odpowiada wynikowi netto, a mar
 
 Normy dla spółek spoza grupy banków wyznaczono z pełnych lat obrotowych oznaczonych jako 2021--2025. Dla ubezpieczycieli wykorzystano lata 2022--2025, z porównawczymi danymi za 2022 r. według MSSF~17, czyli standardu rachunkowości umów ubezpieczeniowych. Stała długość okresu ogranicza wpływ sezonowości sprzedaży i przepływów na normę. Lata obrotowe LPP, Modivo i Pepco kończą się w innych miesiącach niż grudzień, dlatego zapisano faktyczną datę końca każdego okresu. Dla banków zachowano miary kwartalne i ROE za 12 miesięcy. Zweryfikowane odczyty bankowe obejmują okres od III kwartału 2024 r. do III kwartału 2026 r.
 
-Dane roczne pochodzą z zestawień skonsolidowanych raportów w BiznesRadarze i z publikacji emitentów \cite{biznesradar,cdprojektfin,allianzfin,talanxfin}. Raporty banków odczytano z arkuszy finansowych i dokumentów o adekwatności kapitałowej. Pliki w katalogu \path{research/gics-norms/} zawierają kwoty, okresy i adresy źródeł. W pliku \path{data/raw/gics_norms.csv} zapisano średnie oraz datę zamrożenia 9 grudnia 2026 r.
+Dane roczne pochodzą z zestawień skonsolidowanych raportów w BiznesRadarze i z publikacji emitentów \cite{biznesradar,cdprojektfin,allianzfin,talanxfin}. Raporty banków odczytano z arkuszy finansowych i dokumentów o adekwatności kapitałowej. Pliki w katalogu \path{research/gics-norms/} zawierają kwoty, okresy i adresy źródeł. W pliku \path{data/raw/gics_norms.csv} zapisano mediany, połówki pasm, rozstępy i datę zamrożenia 9 grudnia 2026 r.
 
-Najpierw dla każdej spółki obliczono średnią arytmetyczną wskaźnika z jej raportów. Średnia tych wyników daje punkt odniesienia dla grupy GICS. Każda spółka ma taką samą wagę, również gdy dla jednego banku dostępnych jest więcej raportów niż dla pozostałych. Program korzysta z tej samej tabeli przy kolejnych uruchomieniach. Dzięki temu nowy raport innej spółki nie zmienia oceny przy niezmienionej wartości wskaźnika.
+Najpierw dla każdej spółki obliczono średnią arytmetyczną wskaźnika z jej raportów. Średnie uszeregowano, a następnie wybrano wartość środkową, czyli medianę. Przy parzystej liczbie spółek mediana jest średnią dwóch środkowych wartości. Każda spółka ma taką samą wagę. Skrajna średnia jednego emitenta ma mniejszy wpływ na medianę niż na średnią całej grupy.
 
-Program porównuje różnicę między wskaźnikiem a średnią z tolerancją równą $10\%$ wartości bezwzględnej średniej. Na przykład przy średniej marży $10\%$ tolerancja wynosi 1 punkt procentowy. Różnica do 1 punktu procentowego włącznie daje $0$. Większa różnica w korzystnym kierunku daje $+1$, a w niekorzystnym $-1$. Niższa wartość jest korzystna dla relacji zobowiązań do kapitału, udziału kredytów niepracujących i relacji kosztów do dochodów. Ujemna relacja zobowiązań do kapitału daje $-1$ i jest pomijana przy obliczaniu średniej. Niedodatnia wartość wskaźnika, dla którego korzystne są wyższe wartości, może dostać najwyżej zero.
+Połówka pasma to większa z dwóch wartości. Pierwszą jest $10\%$ wartości bezwzględnej mediany, a drugą minimum zależne od wskaźnika. Dla marż minimum wynosi 2 punkty procentowe, dla udziału kapitału 3 punkty procentowe, a dla relacji zobowiązań do kapitału i przepływów do zysku netto 0,5. Dla ROE, NPL, nadwyżki CET1 i kosztów do dochodów minima wynoszą odpowiednio 2, 0,5, 1 i 3 punkty procentowe. Dolna i górna granica należą do pasma, w którym wskaźnik dostaje $0$. Poza pasmem korzystny kierunek daje $+1$, a niekorzystny $-1$. Niższa wartość jest korzystna dla relacji zobowiązań do kapitału, udziału kredytów niepracujących i relacji kosztów do dochodów. Ujemna relacja zobowiązań do kapitału dostaje $-1$, jeżeli wskaźnik jest punktowany. Niedodatnia wartość wskaźnika premiującego wzrost może dostać najwyżej zero.
 
-Tolerancja jest parametrem projektowym. Dziesięcioprocentowa różnica jest liczona względem poziomu danego wskaźnika, więc ma inną wartość w punktach procentowych przy marży $5\%$ i przy marży $35\%$. Wartości tolerancji nie dopasowywano do przyszłych stóp zwrotu. Metoda oparta na rozrzucie historycznym wprowadzałaby dodatkowy parametr zależny od składu każdej próby. Wybrana reguła potrzebuje jednej zapisanej średniej na wskaźnik i grupę.
+Rozstęp to różnica między największą i najmniejszą średnią spółki w grupie. Gdy przekracza cztery pełne szerokości pasma, program zostawia normę i punkty puste. Przyjęto ten próg jako parametr projektu, bez dopasowania do stóp zwrotu. Dla relacji zobowiązań do kapitału w grupie 3010 średnia Dino wyniosła 0,98, a Żabki 22,15. Rozstęp 21,16 przekracza limit około 10,22, więc program pokazuje wartość wskaźnika bez punktów. W tej grupie wspólne normy zachowano dla obu marż.
 
-W grupie 5020 średnia marża netto producentów gier w próbie wynosi $33{,}40\%$. Marża $50\%$ przewyższa ją o $16{,}60$ punktu procentowego, czyli więcej niż tolerancja $3{,}34$ punktu procentowego, i daje $+1$. Karta przedstawia wartość wskaźnika, średnią w branży oraz punktację. Tabela~\ref{tab:gics-examples} pokazuje średnie marży netto dla przykładowych grup.
+W grupie 5020 mediana średnich marż netto wyniosła $40{,}72\%$, a połówka pasma około $4{,}07$ punktu procentowego. Marża $50\%$ przewyższa medianę o $9{,}28$ punktu procentowego, więc daje $+1$. Karta przedstawia wartość wskaźnika, medianę branżową i punktację. Tabela~\ref{tab:gics-examples} pokazuje mediany dla przykładowych grup.
 
 \begin{table}[htbp]
 \centering
-\caption{Przykładowe średnie marży netto z 9 grudnia 2026 r.}
+\caption{Przykładowe mediany średnich marż netto z 9 grudnia 2026 r.}
 \label{tab:gics-examples}
 \small
 \begin{tabularx}{\textwidth}{Xr}
 \toprule
-Grupa GICS & Średnia w branży \\
+Grupa GICS & Mediana w branży \\
 \midrule
-2550 Handel dobrami uznaniowymi & $4{,}28\%$ \\
-3010 Handel dobrami podstawowymi & $2{,}71\%$ \\
-5020 Media i rozrywka, próba producentów gier & $33{,}40\%$ \\
+2550 Handel dobrami uznaniowymi & $4{,}01\%$ \\
+3010 Handel dobrami podstawowymi & $2{,}95\%$ \\
+5020 Media i rozrywka, próba producentów gier & $40{,}72\%$ \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -653,22 +653,22 @@ Test integracyjny pobierający dokumenty ze stron banków jest domyślnie pomija
 
 Testy lokalnego archiwum sprawdzają zachowanie wcześniejszych plików po kolejnym zapisie rankingu oraz wybór ostatniej oceny z danego dnia. W Chromium sprawdzono zmianę zakresu i spółki, przesuwanie i powiększanie historii oraz odczyt wartości na obu wykresach.
 
-Ponowne obliczenie norm z zapisanych danych dało tę samą tabelę. Testy sprawdziły też, że nowsze raporty spółek porównawczych oraz banków nie zmieniają zapisanych średnich, a ranking i karta spółki stosują tę samą regułę.
+Ponowne obliczenie norm z zapisanych danych dało tę samą tabelę. Testy sprawdziły też, że nowsze raporty spółek porównawczych oraz banków nie zmieniają zapisanych norm, a ranking i karta spółki stosują tę samą regułę.
 
 \subsection{Sprawdzenie wyniku Allegro}
 
 Wynik widoczny na stronie głównej (rys.~\ref{fig:app-ranking}) sprawdzono na podstawie zapisu rankingu z 9 grudnia 2026 r., z godziny 11:20 UTC. Dla Allegro zapis zawiera 4 punkty fundamentalne oraz 2 punkty techniczne. W ostatnim odczycie rejestru z poprzedniego tygodnia, z 6 grudnia, suma ujawnionych pozycji krótkich wynosiła $0{,}50\%$ kapitału podstawowego spółki. Odczyt z 9 grudnia zawierał pustą listę wpisów, której program przypisał sumę zero. Spadek sumy daje $+1$ punkt sentymentu, a niezależne zsumowanie składowych, $4+2+1=7$, daje wartość zgodną z plikiem rankingu i tabelą.
 
-W tym samym zapisie Dino Polska również miało $4+2+1=7$ punktów. Po przeliczeniu tych danych według średnich GICS obie spółki otrzymały $3+2+1=6$ punktów. Dla każdej z nich ocena relacji zobowiązań do kapitału wzrosła z $0$ do $+1$, a ocena relacji przepływów operacyjnych do zysku netto spadła z $+1$ do $-1$. Pozostałe składowe dały po tyle samo punktów co wcześniej. Wyniki przeliczenia są zgodne z zapisem rankingu z tego dnia z godziny 13:37 UTC, oznaczonym wersją \texttt{v6-frozen-gics-averages}.
+W tym samym zapisie Dino Polska również miało $4+2+1=7$ punktów. Według obecnych reguł Allegro otrzymało $2+2+1=5$ punktów, a Dino Polska $0+2+1=3$. Allegro otrzymało po punkcie za obie marże. Obie marże Dino znalazły się w swoich pasmach neutralnych. Dług, kapitał i przepływy obu spółek pominięto z powodu rozrzutu średnich w ich grupach GICS.
 
 Wykres historii zestawia oceny z notowaniami na wspólnej osi czasu. Pozwala odczytać ruch ceny po wybranej ocenie. Pomiar zwrotu wymaga wyznaczenia sesji początkowej i końcowej.
 
 \section{Ograniczenia}
 \label{sec:limitations}
 
-Wagi rodzin są równe, ale ich zakresy są różne. Fundamenty mają od $-5$ do $+5$ poza sektorem finansowym, od $-4$ do $+4$ dla banków i od $-1$ do $+1$ dla pozostałych spółek finansowych. Wynik techniczny ma zakres od $-2$ do $+2$, a sygnał KNF od $-1$ do $+1$. Wycena pozostaje poza zakresem punktacji. Rejestr KNF pokazuje tylko ujawnione pozycje, więc pusta lista nie dowodzi braku krótkiej sprzedaży.
+Wagi rodzin są równe, ale ich zakresy są różne. Fundamenty mają do pięciu punktowanych wskaźników poza sektorem finansowym, do czterech dla banków i jeden dla pozostałych spółek finansowych. Każda grupa może uzyskać maksymalnie tyle punktów, ile ma wskaźników z normą. Na przykład w grupie 3010 zakres fundamentu wynosi od $-2$ do $+2$. Wynik techniczny ma zakres od $-2$ do $+2$, a sygnał KNF od $-1$ do $+1$. Wycena pozostaje poza zakresem punktacji. Rejestr KNF pokazuje tylko ujawnione pozycje, więc pusta lista nie dowodzi braku krótkiej sprzedaży.
 
-Wieloletnia próba obejmuje ograniczony zestaw emitentów o różnych modelach działalności. Po pominięciu kolejno każdego roku średnia marża netto w grupie 5020 wynosiła od $30{,}98\%$ do $35{,}31\%$. Marża $50\%$ otrzymywała $+1$ w każdym z tych przeliczeń. Dane historyczne mogą uwzględniać późniejsze korekty, dlatego do oceny przydatności punktacji wykorzystuje się zapisy od daty zamrożenia średnich, z uwzględnieniem wersji scoringu.
+Wieloletnia próba obejmuje ograniczony zestaw emitentów o różnych modelach działalności. Rozstęp zależy od skrajnych średnich. Pominięcie jednej spółki mogłoby więc zmienić decyzję o przyjęciu normy. Wyłączone wskaźniki zmieniają też możliwy zakres punktów między grupami, co utrudnia bezpośrednią interpretację pozycji w rankingu. Dane historyczne mogą uwzględniać późniejsze korekty, dlatego do oceny przydatności punktacji wykorzystuje się zapisy od daty zamrożenia tabeli, z uwzględnieniem wersji scoringu.
 
 Program korzysta ze stałej mapy spółek. Zmiany składu indeksu ograniczają więc możliwość uogólnienia wyników na inne okresy i koszyki. Część danych bankowych z drugiego kwartału 2026 r. pochodzi z porównawczych kolumn późniejszych raportów, w których mogły już wystąpić korekty. Dlatego do oceny przydatności rankingu należy wykorzystać oryginalne zapisy oznaczone wersją punktacji. Pełne odtworzenie rankingu sprzed początku archiwum wymagałoby ustalenia historycznego składu indeksu i rzeczywistej dostępności danych.
 
@@ -699,7 +699,7 @@ Dino Polska & 7 & $37{,}20$ & $36{,}63$ & $-1{,}53\%$ \\
 
 Spółka Dino Polska zajmowała pierwsze miejsce w tym zapisie, a w badanym oknie kurs jej akcji spadł. Allegro miało niższą ocenę i w tym samym czasie zyskało. Przykład pokazuje, że kolejność według punktów może się różnić od kolejności późniejszych zwrotów w krótkim terminie. Datę dobrano do ilustracji tego zjawiska, dlatego wyniku nie można uogólnić na inne momenty ani użyć do oceny przewagi nad punktem odniesienia.
 
-Przeliczenie danych z 20 listopada według wersji \texttt{v6-frozen-gics-averages} dało 4 punkty dla Allegro i 6 dla Dino Polska. W tabeli pozostawiono oceny zapisane w dniu rankingu. Do przeliczenia wykorzystano średnie GICS ustalone w grudniu i obecnie dostępne archiwum cen. Wyniki tego przeliczenia pozwalają porównać obie reguły na przykładzie spółek z tabeli.
+Przeliczenie danych z 20 listopada według wersji \texttt{v7-frozen-gics-medians} dało po 3 punkty dla Allegro i Dino Polska. W tabeli pozostawiono oceny zapisane w dniu rankingu. Do przeliczenia wykorzystano normy GICS ustalone w grudniu i dostępne archiwum cen.
 
 % Źródło przykładu: rankings/2026-11-20_19-59-13.444757978Z/ranking.json
 

@@ -45,7 +45,7 @@ At startup:
 - GPW / Notoria fundamentals are checked once successfully per UTC day and
   company. Save a snapshot when the parsed report changes. For an unchanged
   report, record only the check date. Fundamental scores use the frozen GICS
-  averages and the relative tolerance described in [the calibration notes](research/gics-norms/README.md).
+  medians and metric-specific bands described in [the calibration notes](research/gics-norms/README.md).
 - KNF short positions are refreshed on every launch. Archive and parse each
   register page once, then save an observation per company, including companies
   with no positions. Retry transient HTTP and network errors up to two times per page.

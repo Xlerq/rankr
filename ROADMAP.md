@@ -48,7 +48,7 @@ Reguła `v2-weekly-sentiment`: porównać ostatni zapisany odczyt bieżącego ty
 
 ## Etap 3. Scoring potencjału wzrostu
 
-- [x] Zaimplementować podstawowe wskaźniki `fundamental`. Od 9.12.2026 obowiązuje stała średnia branżowa z tolerancją 10% jej wartości. Średnie wyznaczono z pełnych lat obrotowych 2021–2025 i wieloletnich danych kwartalnych banków. Wynik jest sumą dostępnych punktów, a brak wszystkich daje `null`.
+- [x] Zaimplementować podstawowe wskaźniki `fundamental`. Od 9.12.2026 obowiązuje mediana średnich spółek z pasmem zależnym od wskaźnika. Normy wyznaczono z pełnych lat obrotowych 2021–2025 i wieloletnich danych kwartalnych banków. Wynik jest sumą dostępnych punktów, a brak wszystkich daje `null`.
 - [x] Oceniać banki według czterech miar: ROE, NPL, nadwyżki CET1 i kosztów do dochodów, ze stałą normą GICS 4010 jako punktem odniesienia od 9.12.2026.
 - [ ] Dodać wycenę do rodziny `fundamental` po uzupełnieniu potrzebnych danych.
 - [ ] Dodać dynamikę rok do roku do rodziny `fundamental`: wzrost przychodów i zysku na podstawie porównywalnych raportów, nie sam poziom ROE.
@@ -85,7 +85,7 @@ Tygodniowa tablica KNF należy do etapu 7. Raporty COT pozostają osobnym źród
 
 ## Etap 7. Frontend
 
-- [x] Otwierać kartę spółki po kliknięciu wiersza rankingu. Przy wskaźnikach fundamentalnych pokazywać średnią w branży i punkty −1, 0 lub +1. Brak wyniku pozostawia puste pole.
+- [x] Otwierać kartę spółki po kliknięciu wiersza rankingu. Przy wskaźnikach fundamentalnych pokazywać medianę w branży i punkty −1, 0 lub +1. Brak wyniku pozostawia puste pole.
 - [x] Udostępnić osobny widok sezonowości dla wybranej spółki i bieżącego miesiąca, ze średnim zwrotem oraz wykresem dostępnych ścieżek cen.
 - [x] Udostępnić osobny widok historii punktów z interaktywnym SVG. Świece OHLC i słupki zapisanych ocen mają wspólną oś czasu. Słupki zaczynają się od zapisów dostępnych w archiwum rankingu.
 - [x] Udostępnić tablicę KNF dla wszystkich spółek. Pokazywać tygodniowe sumy ujawnionych pozycji, zmianę w punktach procentowych, zmianę względną i ocenę sentymentu. Pusta lista pozycji daje sumę zero, a brak odczytu daje puste pole.

@@ -77,7 +77,7 @@ impl CompanyInputs {
     ) -> CompanyScores {
         let (newer_shorts, older_shorts) = ranking::shorts_pair(&self.shorts, as_of);
         let fundamental_score = if gics.is_bank() {
-            bank.as_ref().map(BankPoints::total)
+            bank.as_ref().and_then(BankPoints::total)
         } else {
             self.fundamental
                 .as_ref()

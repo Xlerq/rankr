@@ -53,18 +53,20 @@ Obliczenia używają `Decimal`. Mnożnik `unit_multiplier` opisuje jednostkę
 kwot raportu. W ilorazach wspólny mnożnik licznika i mianownika się skraca.
 Zysk netto i kapitał własny dotyczą udziałowców jednostki dominującej.
 
-Od 9 grudnia 2026 r. (`v6-frozen-gics-averages`) punktem odniesienia jest stała
-średnia arytmetyczna dla grupy GICS i wskaźnika. Najpierw liczy się średnią z
-raportów każdej spółki, potem średnią wyników spółek. Dzięki temu każdy emitent
-ma równą wagę. Tabela `data/raw/gics_norms.csv` zawiera średnie, datę zamrożenia
-i metadane próby. Dane obejmują lata obrotowe 2021–2025 (ubezpieczenia
-2022–2025) oraz III kw. 2024–III kw. 2026 dla banków.
-[Źródła i przeliczenie średnich](research/gics-norms/README.md).
+W wersji `v7-frozen-gics-medians` punktem odniesienia jest mediana średnich
+poszczególnych spółek. Każdy emitent ma równą wagę. Tabela
+`data/raw/gics_norms.csv` zawiera zamrożone mediany, połówki pasm i rozstępy.
+Dane obejmują lata obrotowe 2021–2025 (ubezpieczenia 2022–2025) oraz
+III kw. 2024–III kw. 2026 dla banków.
+[Źródła i kalibracja norm](research/gics-norms/README.md).
 
-Odchylenie do **10% wartości bezwzględnej średniej** włącznie daje **0**.
-Większe odchylenie w korzystnym kierunku daje **+1**, a w niekorzystnym **−1**.
-Przy średniej 10% tolerancja wynosi 1 p.p. Zapisane średnie i tolerancja
-pozostają stałe przy kolejnych uruchomieniach.
+Połówka pasma to większa z 10% wartości bezwzględnej mediany i minimum dla
+wskaźnika. Minima wynoszą 2 p.p. dla marż, 3 p.p. dla udziału kapitału oraz
+0,5 dla relacji zobowiązań do kapitału i przepływów do zysku. Dla ROE, NPL,
+nadwyżki CET1 i kosztów do dochodów wynoszą odpowiednio 2, 0,5, 1 i 3 p.p.
+Odchylenie w paśmie, łącznie z granicami, daje **0**. Poza pasmem korzystny
+kierunek daje **+1**, a niekorzystny **−1**. Rozstęp średnich przekraczający
+cztery pełne szerokości pasma oznacza brak wspólnej normy i brak punktacji.
 
 | Wskaźnik poza sektorem finansowym | Wzór | Korzystny kierunek |
 | --- | --- | --- |
@@ -76,8 +78,9 @@ pozostają stałe przy kolejnych uruchomieniach.
 
 Brak danych albo mianownik równy zero daje `null`. Relacja przepływów do zysku
 wymaga dodatniego zysku. Niedodatnia wartość wskaźnika z kierunkiem „powyżej”
-może dostać najwyżej 0. Ujemna relacja zobowiązań do kapitału daje −1 i jest
-pomijana przy kalibracji. Ocena poza sektorem finansowym ma zakres od −5 do +5.
+może dostać najwyżej 0. Ujemna relacja zobowiązań do kapitału daje −1, gdy istnieje norma, i jest
+pomijana przy kalibracji. Ocena poza sektorem finansowym ma najwyżej pięć
+punktowanych wskaźników. Zakres sumy zależy od liczby wskaźników z ustaloną normą.
 W grupach `4020` i `4030` oceniany jest tylko `equity_ratio`, w zakresie od −1 do +1.
 Dla obliczeń przed datą kalibracji obowiązują pierwotne progi sektorowe.
 

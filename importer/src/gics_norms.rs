@@ -36,6 +36,22 @@ pub(crate) const BANKS: [Metric; 4] = [
     Metric::CostIncome,
 ];
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Benchmark {
+    pub median: Decimal,
+    pub half_width: Decimal,
+}
+
+impl Benchmark {
+    pub fn points(self, value: Decimal) -> i8 {
+        points(
+            value,
+            self.median - self.half_width,
+            self.median + self.half_width,
+        )
+    }
+}
+
 #[derive(Deserialize)]
 struct Row {
     group: u16,
@@ -45,20 +61,18 @@ struct Row {
     frozen_on: NaiveDate,
     companies: usize,
     observations: usize,
-    average: Decimal,
+    median: Option<Decimal>,
+    half_width: Option<Decimal>,
 }
 
-pub(crate) fn average(group: u16, metric: Metric, as_of: NaiveDate) -> Option<Decimal> {
-    if as_of < FROZEN_ON {
-        return None;
-    }
-    static AVERAGES: OnceLock<BTreeMap<(u16, Metric), Decimal>> = OnceLock::new();
-    let rows = AVERAGES.get_or_init(|| {
+fn benchmarks() -> &'static BTreeMap<(u16, Metric), Option<Benchmark>> {
+    static BENCHMARKS: OnceLock<BTreeMap<(u16, Metric), Option<Benchmark>>> = OnceLock::new();
+    BENCHMARKS.get_or_init(|| {
         let mut reader =
             csv::Reader::from_reader(include_bytes!("../../data/raw/gics_norms.csv").as_slice());
         let mut rows = BTreeMap::new();
         for row in reader.deserialize::<Row>() {
-            let row = row.expect("valid bundled GICS average");
+            let row = row.expect("valid bundled GICS benchmark");
             assert!(
                 row.companies >= 3
                     && row.observations > row.companies
@@ -66,15 +80,21 @@ pub(crate) fn average(group: u16, metric: Metric, as_of: NaiveDate) -> Option<De
                     && row.period_end < row.frozen_on
                     && row.frozen_on == FROZEN_ON
             );
-            assert!(rows.insert((row.group, row.metric), row.average).is_none());
+            let benchmark = match (row.median, row.half_width) {
+                (Some(median), Some(half_width)) if half_width > Decimal::ZERO => {
+                    Some(Benchmark { median, half_width })
+                }
+                (None, None) => None,
+                _ => panic!("incomplete GICS benchmark"),
+            };
+            assert!(rows.insert((row.group, row.metric), benchmark).is_none());
         }
         rows
-    });
-    rows.get(&(group, metric)).copied()
+    })
 }
 
-pub(crate) fn tolerance(average: Decimal) -> Decimal {
-    average.abs() / Decimal::TEN
+pub(crate) fn benchmark(group: u16, metric: Metric) -> Option<Benchmark> {
+    benchmarks().get(&(group, metric)).copied().flatten()
 }
 
 // Used with a consistent direction across the company and bank templates.
@@ -95,21 +115,25 @@ mod tests {
                 _ => &COMPANIES,
             };
             for &metric in metrics {
-                assert!(average(gics.gics_industry_group_code, metric, FROZEN_ON).is_some());
+                assert!(benchmarks().contains_key(&(gics.gics_industry_group_code, metric)));
             }
         }
     }
 
     #[test]
-    fn ten_percent_tolerance_includes_its_edges_for_a_positive_or_negative_average() {
-        for center in [10, -10, 0].map(Decimal::from) {
-            let width = tolerance(center);
-            let low = center - width;
-            let high = center + width;
-            assert_eq!(points(low, low, high), 0);
-            assert_eq!(points(high, low, high), 0);
-            assert_eq!(points(low - Decimal::new(1, 2), low, high), -1);
-            assert_eq!(points(high + Decimal::new(1, 2), low, high), 1);
+    fn benchmark_edges_are_inclusive() {
+        for median in [10, -10, 0].map(Decimal::from) {
+            let width = Decimal::ONE;
+            let low = median - width;
+            let high = median + width;
+            let benchmark = Benchmark {
+                median,
+                half_width: width,
+            };
+            assert_eq!(benchmark.points(low), 0);
+            assert_eq!(benchmark.points(high), 0);
+            assert_eq!(benchmark.points(low - Decimal::new(1, 2)), -1);
+            assert_eq!(benchmark.points(high + Decimal::new(1, 2)), 1);
         }
     }
 }

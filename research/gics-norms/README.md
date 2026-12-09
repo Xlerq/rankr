@@ -48,17 +48,18 @@ rekomendacji przed zamrożeniem normy.
 
 ## Jedna reguła dla wszystkich grup
 
-Dla każdej spółki obliczono średnią arytmetyczną wskaźnika ze wszystkich
-dostępnych raportów. Średnia wyników spółek to `m`. Każdy emitent ma równą
-wagę. W tabeli średnią zapisuje się do czterech miejsc dla ilorazów i dwóch
-dla miar bankowych w procentach lub punktach procentowych.
+Dla każdej spółki obliczono średnią wskaźnika ze wszystkich dostępnych
+raportów. Mediana tych średnich to `m`. W tabeli zapisuje się ją do czterech
+miejsc dla ilorazów i dwóch dla miar bankowych w procentach lub punktach
+procentowych. Połówka pasma to większa z `0,10 × |m|` i minimum dla wskaźnika.
+Minima podano w [opisie scoringu](../../SCORING.md).
 
-Wskaźnik otrzymuje 0, gdy `|x − m| ≤ 0,10 × |m|`. Powyżej tej tolerancji
-przyznawane są punkty +1 lub −1 zgodnie z kierunkiem wskaźnika. Niższa wartość
-jest korzystna dla relacji zobowiązań do kapitału, NPL i C/I. Reguła
-uwzględnia skalę miary bez dopasowania do cen lub stóp zwrotu. Zasady ujemnej
-relacji długu do kapitału, niedodatniego wskaźnika i nadwyżki CET1 opisano w
-[scoringu](../../SCORING.md).
+Rozstęp to największa średnia spółki pomniejszona o najmniejszą. Gdy przekracza
+osiem połówek pasma, pola mediany i połówki pasma zostają puste. Taka miara
+pozostaje bez punktacji. Rozstęp pozwala wykryć silną rozbieżność w skali danej
+miary i jest wrażliwy na wartości skrajne. Próg jest konwencją projektu
+bez dopasowania do cen lub zwrotów. Dla zobowiązań do kapitału w 3010
+średnie wynoszą 0,98 dla Dino, 12,78 dla Eurocashu i 22,15 dla Żabki.
 
 Przeliczenie kontrolne wykonuje się ręcznie z katalogu repozytorium:
 
@@ -68,8 +69,6 @@ cargo run --locked --offline --quiet -p rankr --example calibrate_gics_norms | d
 
 Przykład `calibrate_gics_norms` czyta zamrożone obserwacje i wypisuje tabelę.
 Przelicza się ją ręcznie. Do badania zwrotów wykorzystuje się obserwacje od
-daty zamrożenia i kontroluje wersję scoringu. W grupie 5020 pominięcie po
-kolei pojedynczych lat daje średnią marżę od 30,98% do 35,31%. Średnia z pięciu
-lat wynosi 33,40%.
+daty zamrożenia i kontroluje wersję scoringu. W grupie 5020 mediana średnich marży netto wynosi 40,72% w próbie z pięciu lat.
 
 Źródła identyfikacji grup. [MSCI, GICS Methodology](https://www.msci.com/indexes/documents/methodology/1_MSCI_Global_Industry_Classification_Standard_GICS_Methodology_20250220.pdf) · [Biuletyn GPW, październik 2026](https://www.gpw.pl/pub/GPW/statystyki/statystyki_miesieczne/202610_GPW.pdf)

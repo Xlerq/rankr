@@ -9,6 +9,7 @@ use rust_decimal::Decimal;
 use serde::Deserialize;
 
 const FROZEN_ON: NaiveDate = NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
+const MAX_SPREAD_IN_HALF_WIDTHS: u32 = 8;
 type Observations = BTreeMap<(u16, &'static str), BTreeMap<String, Vec<(NaiveDate, Decimal)>>>;
 
 #[derive(Deserialize)]
@@ -113,7 +114,9 @@ fn main() -> Result<()> {
         }
     }
 
-    println!("group,metric,period_start,period_end,frozen_on,companies,observations,average");
+    println!(
+        "group,metric,period_start,period_end,frozen_on,companies,observations,median,half_width,spread"
+    );
     for ((group, metric), companies) in groups {
         ensure!(
             companies.len() >= 3,
@@ -132,19 +135,42 @@ fn main() -> Result<()> {
         );
         let count: usize = companies.values().map(Vec::len).sum();
         // Give every issuer the same weight, even when their report counts differ.
-        let total: Decimal = companies
+        let mut means: Vec<_> = companies
             .values()
             .map(|history| {
                 history.iter().map(|(_, value)| value).sum::<Decimal>()
                     / Decimal::from(history.len())
             })
-            .sum();
-        let average = total / Decimal::from(companies.len());
+            .collect();
+        means.sort_unstable();
+        let middle = means.len() / 2;
+        let median = (means[(means.len() - 1) / 2] + means[middle]) / Decimal::TWO;
+        let spread = means.last().unwrap() - means.first().unwrap();
         let precision = if group == 4010 { 2 } else { 4 };
+        let median = median.round_dp(precision);
+        let minimum = match metric {
+            "net_margin" | "operating_margin" => Decimal::new(2, 2),
+            "equity_ratio" => Decimal::new(3, 2),
+            "debt_to_equity" | "ocf_to_net_income" | "npl" => Decimal::new(5, 1),
+            "roe" => Decimal::TWO,
+            "cet1_headroom" => Decimal::ONE,
+            "cost_income" => Decimal::from(3),
+            _ => unreachable!(),
+        };
+        let half_width = minimum.max(median.abs() / Decimal::TEN);
+        let (median, half_width) =
+            if spread <= half_width * Decimal::from(MAX_SPREAD_IN_HALF_WIDTHS) {
+                (
+                    median.normalize().to_string(),
+                    half_width.normalize().to_string(),
+                )
+            } else {
+                (String::new(), String::new())
+            };
         println!(
-            "{group},{metric},{start},{end},{FROZEN_ON},{},{count},{}",
+            "{group},{metric},{start},{end},{FROZEN_ON},{},{count},{median},{half_width},{}",
             companies.len(),
-            average.round_dp(precision),
+            spread.round_dp(precision),
         );
     }
     Ok(())

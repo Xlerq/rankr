@@ -3,7 +3,11 @@
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
 
-use crate::{fundamental_ratios::FundamentalRatios, gics_norms, history::GicsEntry};
+use crate::{
+    fundamental_ratios::FundamentalRatios,
+    gics_norms::{self, Benchmark, FROZEN_ON},
+    history::GicsEntry,
+};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct FundamentalPoints {
@@ -14,12 +18,12 @@ pub struct FundamentalPoints {
     pub debt_to_equity_points: Option<i8>,
     pub ocf_to_net_income_points: Option<i8>,
     pub fundamental_score: Option<i8>,
-    pub(crate) industry_averages: [Option<Decimal>; 5],
+    pub(crate) benchmarks: Option<[Option<Benchmark>; 5]>,
 }
 
 /// Score ratios against the original fixed sector thresholds.
 pub fn score(ratios: FundamentalRatios, gics_sector_code: u16) -> FundamentalPoints {
-    score_with_averages(ratios, gics_sector_code, [None; 5])
+    score_with_benchmarks(ratios, gics_sector_code, None)
 }
 
 pub(crate) fn score_for_group(
@@ -27,15 +31,17 @@ pub(crate) fn score_for_group(
     gics: &GicsEntry,
     as_of: NaiveDate,
 ) -> FundamentalPoints {
-    let averages = gics_norms::COMPANIES
-        .map(|metric| gics_norms::average(gics.gics_industry_group_code, metric, as_of));
-    score_with_averages(ratios, gics.gics_sector_code, averages)
+    let benchmarks = (as_of >= FROZEN_ON).then(|| {
+        gics_norms::COMPANIES
+            .map(|metric| gics_norms::benchmark(gics.gics_industry_group_code, metric))
+    });
+    score_with_benchmarks(ratios, gics.gics_sector_code, benchmarks)
 }
 
-fn score_with_averages(
+fn score_with_benchmarks(
     mut ratios: FundamentalRatios,
     gics_sector_code: u16,
-    industry_averages: [Option<Decimal>; 5],
+    benchmarks: Option<[Option<Benchmark>; 5]>,
 ) -> FundamentalPoints {
     let financials = gics_sector_code == 40;
     if financials {
@@ -58,16 +64,17 @@ fn score_with_averages(
     let values = ratios.values();
     let scores = std::array::from_fn(|metric| {
         let value = values[metric]?;
-        let average = industry_averages[metric];
-        let (low, high) = average.map_or(fixed[metric], |average| {
-            let tolerance = gics_norms::tolerance(average);
-            (average - tolerance, average + tolerance)
-        });
-        let points = gics_norms::points(value, low, high);
+        let points = match benchmarks {
+            Some(benchmarks) => benchmarks[metric]?.points(value),
+            None => {
+                let (low, high) = fixed[metric];
+                gics_norms::points(value, low, high)
+            }
+        };
         Some(match metric {
             3 if value < Decimal::ZERO => -1,
             3 => -points,
-            _ if average.is_some() && value <= Decimal::ZERO => points.min(0),
+            _ if benchmarks.is_some() && value <= Decimal::ZERO => points.min(0),
             _ => points,
         })
     });
@@ -91,6 +98,6 @@ fn score_with_averages(
         debt_to_equity_points,
         ocf_to_net_income_points,
         fundamental_score,
-        industry_averages,
+        benchmarks,
     }
 }
