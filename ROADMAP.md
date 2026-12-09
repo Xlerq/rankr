@@ -48,8 +48,8 @@ Reguła `v2-weekly-sentiment`: porównać ostatni zapisany odczyt bieżącego ty
 
 ## Etap 3. Scoring potencjału wzrostu
 
-- [x] Zaimplementować podstawowe wskaźniki `fundamental`: `net_margin`, `operating_margin`, `equity_ratio`, `debt_to_equity`, `ocf_to_net_income`. Progi korzystają z mediany innych spółek z tej samej grupy GICS, o ile dostępny jest porównywalny raport i wskaźnik. Progi stałe obsługują brak porównań. Dla CD PROJEKT zbierane są również fundamenty PlayWay i Ten Square Games. Spółki finansowe poza bankami używają tylko `equity_ratio`. Brak wszystkich punktów oznacza `null`.
-- [x] Oceniać banki według czterech miar: ROE, NPL, nadwyżki CET1 i kosztów do dochodów, z medianą banków jako punktem odniesienia.
+- [x] Zaimplementować podstawowe wskaźniki `fundamental`. Od 9.12.2026 obowiązuje stała średnia branżowa z tolerancją 10% jej wartości. Średnie wyznaczono z pełnych lat obrotowych 2021–2025 i wieloletnich danych kwartalnych banków. Wynik jest sumą dostępnych punktów, a brak wszystkich daje `null`.
+- [x] Oceniać banki według czterech miar: ROE, NPL, nadwyżki CET1 i kosztów do dochodów, ze stałą normą GICS 4010 jako punktem odniesienia od 9.12.2026.
 - [ ] Dodać wycenę do rodziny `fundamental` po uzupełnieniu potrzebnych danych.
 - [ ] Dodać dynamikę rok do roku do rodziny `fundamental`: wzrost przychodów i zysku na podstawie porównywalnych raportów, nie sam poziom ROE.
 - [x] Zaimplementować `technical` v1: `technical_score = seasonality_points + trend_points`, bez wag wewnętrznych i osobnego sygnału momentum. Sezonowość używa wszystkich dostępnych zakończonych analogicznych miesięcy z lat ubiegłych (wystarczy jeden), z progami ±2%; trend to SMA200 z pasem 3%, a mniej niż 200 sesji daje trend 0. Sezonowość liczyć z `adjusted_close` z rezerwowym `close`, a trend z `close`. Używać wyłącznie cen dla `date < as_of`. Brak sezonowości daje `technical_score = null`. Scoring działa w programie `rankr` na zapisanej historii cen.
@@ -85,7 +85,7 @@ Tygodniowa tablica KNF należy do etapu 7. Raporty COT pozostają osobnym źród
 
 ## Etap 7. Frontend
 
-- [x] Otwierać kartę spółki po kliknięciu wiersza rankingu. Pokazywać +1 jako strzałkę w górę, −1 jako strzałkę w dół, 0 jako kreskę i `null` jako puste pole. Wyświetlać składniki i relacje użyte do punktacji zgodnie z szablonem GICS.
+- [x] Otwierać kartę spółki po kliknięciu wiersza rankingu. Przy wskaźnikach fundamentalnych pokazywać średnią w branży i punkty −1, 0 lub +1. Brak wyniku pozostawia puste pole.
 - [x] Udostępnić osobny widok sezonowości dla wybranej spółki i bieżącego miesiąca, ze średnim zwrotem oraz wykresem dostępnych ścieżek cen.
 - [x] Udostępnić osobny widok historii punktów z interaktywnym SVG. Świece OHLC i słupki zapisanych ocen mają wspólną oś czasu. Słupki zaczynają się od zapisów dostępnych w archiwum rankingu.
 - [x] Udostępnić tablicę KNF dla wszystkich spółek. Pokazywać tygodniowe sumy ujawnionych pozycji, zmianę w punktach procentowych, zmianę względną i ocenę sentymentu. Pusta lista pozycji daje sumę zero, a brak odczytu daje puste pole.

@@ -233,9 +233,10 @@ fn save(directory: &Path, report: &BankReport) -> Result<bool> {
 mod tests {
     use super::*;
     use chrono::Days;
+    use rust_decimal::Decimal;
 
     #[test]
-    fn collecting_partial_quarters_keeps_the_last_complete_group_and_does_not_replace_reports() {
+    fn new_reports_change_bank_inputs_without_changing_the_frozen_norm() {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path();
         let classifications = gics_map().unwrap();
@@ -250,10 +251,11 @@ mod tests {
         assert!(pending(&bundled, Bank::Alior, quarter.end()).is_empty());
         assert_eq!(pending(&bundled, Bank::Alior, observed), [quarter]);
 
-        for (index, bank) in Bank::ALL.into_iter().enumerate() {
+        for bank in Bank::ALL {
             let mut report = reports[bank.code()].report.clone();
             report.quarter_end = quarter.end();
             report.published = observed;
+            report.net_income_ttm_pln_m *= Decimal::TWO;
             assert!(save(root, &report).unwrap());
             assert!(!save(root, &report).unwrap());
             let saved = BankReports::load(root, classifications).unwrap();
@@ -262,15 +264,16 @@ mod tests {
                 saved.scores(observed)[bank.code()].report.quarter_end,
                 "2026-09-30".parse().unwrap()
             );
-            let expected = if index == Bank::ALL.len() - 1 {
-                quarter.end()
-            } else {
-                "2026-09-30".parse().unwrap()
-            };
-            assert_eq!(
-                saved.scores(ranking_day)[bank.code()].report.quarter_end,
-                expected
+            let scores = saved.scores(ranking_day);
+            let entry = &scores[bank.code()];
+            assert_eq!(entry.report.quarter_end, quarter.end());
+            assert_ne!(
+                entry.metrics[0].value_pct,
+                reports[bank.code()].metrics[0].value_pct
             );
+            for (current, baseline) in entry.metrics.iter().zip(reports[bank.code()].metrics) {
+                assert_eq!(current.reference_pct, baseline.reference_pct);
+            }
         }
     }
 

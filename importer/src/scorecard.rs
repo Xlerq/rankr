@@ -1,6 +1,6 @@
 //! Shared company scoring and the data used to explain it on the scorecard.
 
-use std::{collections::BTreeMap, path::Path};
+use std::path::Path;
 
 use anyhow::{Context, ensure};
 use chrono::{DateTime, NaiveDate, Utc};
@@ -13,8 +13,8 @@ use crate::{
     charts::OhlcCandle,
     company_archive::{ArchiveIndex, CompanyCode, CompanyFiles, SavedScore, read_json},
     fundamental_points::{self, FundamentalPoints},
-    fundamental_ratios::{self, FundamentalRatios},
-    history::{FUNDAMENTAL_PEERS, GicsEntry},
+    fundamental_ratios,
+    history::GicsEntry,
     model::{Fundamentals, ShortsSnapshot},
     ranking::{self, RankingRow},
     sentiment,
@@ -40,113 +40,11 @@ pub(crate) struct CompanyScores {
     pub older_shorts: Option<ShortsSnapshot>,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Deserialize)]
 pub(crate) struct FundamentalReport {
-    instrument: ReportCompany,
+    instrument: CompanyCode,
     pub fetched_at: DateTime<Utc>,
     pub fundamentals: Fundamentals,
-}
-
-#[derive(Clone, Deserialize)]
-struct ReportCompany {
-    code: String,
-    isin: Option<String>,
-}
-
-pub(crate) struct FundamentalInput {
-    report: FundamentalReport,
-    ratios: FundamentalRatios,
-    group: u16,
-}
-
-pub(crate) fn load_fundamentals<'a>(
-    index: &'a ArchiveIndex,
-    group_filter: Option<u16>,
-    as_of: NaiveDate,
-    skipped: &mut Vec<SkippedFile>,
-) -> BTreeMap<&'a str, FundamentalInput> {
-    index
-        .companies()
-        .filter_map(|(code, files)| {
-            let comparison = FUNDAMENTAL_PEERS.iter().find(|peer| peer.code == code);
-            let group = index
-                .classifications
-                .get(code)
-                .map(|gics| gics.gics_industry_group_code)
-                .or(comparison.map(|peer| peer.group))?;
-            if group_filter.is_some_and(|filter| filter != group) {
-                return None;
-            }
-            let (source_file, report) = latest_eligible_by_company(
-                files.fundamentals.iter().cloned(),
-                skipped,
-                |path| {
-                    let report =
-                        read_company::<FundamentalReport>(path, "fundamentals", code, |report| {
-                            &report.instrument.code
-                        })?;
-                    if let Some(peer) = comparison {
-                        ensure!(
-                            report.instrument.isin.as_deref() == Some(peer.isin),
-                            "unexpected ISIN in peer fundamentals file"
-                        );
-                    }
-                    Ok(report)
-                },
-                |report| (&report.instrument.code, report.fetched_at),
-                |report| report.fetched_at.date_naive() <= as_of,
-            )
-            .remove(code)?;
-            match fundamental_ratios::calculate(&report.fundamentals) {
-                Ok(ratios) => Some((
-                    code.as_str(),
-                    FundamentalInput {
-                        report,
-                        ratios,
-                        group,
-                    },
-                )),
-                Err(error) => {
-                    skipped.push(SkippedFile {
-                        source_file,
-                        reason: format!("{code}: {error}"),
-                    });
-                    None
-                }
-            }
-        })
-        .collect()
-}
-
-fn score_fundamental(
-    reports: &BTreeMap<&str, FundamentalInput>,
-    code: &str,
-    gics: &GicsEntry,
-) -> Option<(FundamentalPoints, FundamentalReport)> {
-    let subject = reports.get(code)?;
-    let report = &subject.report.fundamentals;
-    let bands = if gics.is_bank() {
-        [None; 5]
-    } else {
-        let peers: Vec<_> = reports
-            .iter()
-            .filter_map(|(&peer_code, input)| {
-                let peer = &input.report.fundamentals;
-                (peer_code != code
-                    && input.group == subject.group
-                    && peer
-                        .report_period
-                        .eq_ignore_ascii_case(&report.report_period)
-                    && peer.consolidated == report.consolidated)
-                    .then_some(&input.ratios)
-            })
-            .collect();
-        fundamental_points::peer_bands(&peers, gics.gics_sector_code == 40)
-    };
-    Some((
-        fundamental_points::score_with_peers(subject.ratios.clone(), gics.gics_sector_code, bands),
-        subject.report.clone(),
-    ))
 }
 
 #[derive(Deserialize)]
@@ -220,14 +118,7 @@ pub(crate) fn load(index: &ArchiveIndex, code: &str, as_of: NaiveDate) -> Option
     let empty = CompanyFiles::default();
     let files = index.company(code).unwrap_or(&empty);
     let mut skipped = Vec::new();
-    let reports = load_fundamentals(
-        index,
-        Some(gics.gics_industry_group_code),
-        as_of,
-        &mut skipped,
-    );
-    let fundamental = score_fundamental(&reports, code, gics);
-    let mut inputs = read_inputs(files, code, fundamental, as_of, &mut skipped);
+    let mut inputs = read_inputs(files, code, gics, as_of, &mut skipped);
     // Missing OHLC fields are never fabricated from close-only legacy data.
     let mut candles: Vec<_> = inputs
         .history
@@ -276,15 +167,13 @@ pub(crate) fn load(index: &ArchiveIndex, code: &str, as_of: NaiveDate) -> Option
 
 pub(crate) fn ranking_row(
     files: &CompanyFiles,
-    reports: &BTreeMap<&str, FundamentalInput>,
     code: &str,
     gics: &GicsEntry,
     bank: Option<BankPoints>,
     as_of: NaiveDate,
     skipped: &mut Vec<SkippedFile>,
 ) -> Option<RankingRow> {
-    let fundamental = score_fundamental(reports, code, gics);
-    let inputs = read_inputs(files, code, fundamental, as_of, skipped);
+    let inputs = read_inputs(files, code, gics, as_of, skipped);
     inputs
         .has_data()
         .then(|| inputs.scores(code, gics, bank, as_of).row)
@@ -293,10 +182,37 @@ pub(crate) fn ranking_row(
 fn read_inputs(
     files: &CompanyFiles,
     code: &str,
-    fundamental: Option<(FundamentalPoints, FundamentalReport)>,
+    gics: &GicsEntry,
     as_of: NaiveDate,
     skipped: &mut Vec<SkippedFile>,
 ) -> CompanyInputs {
+    let fundamental = latest_eligible_by_company(
+        files.fundamentals.iter().cloned(),
+        skipped,
+        |path| {
+            read_company::<FundamentalReport>(path, "fundamentals", code, |report| {
+                &report.instrument.code
+            })
+        },
+        |report| (&report.instrument.code, report.fetched_at),
+        |report| report.fetched_at.date_naive() <= as_of,
+    )
+    .remove(code)
+    .and_then(|(source_file, report)| {
+        match fundamental_ratios::calculate(&report.fundamentals) {
+            Ok(ratios) => Some((
+                fundamental_points::score_for_group(ratios, gics, as_of),
+                report,
+            )),
+            Err(error) => {
+                skipped.push(SkippedFile {
+                    source_file,
+                    reason: format!("{code}: {error}"),
+                });
+                None
+            }
+        }
+    });
     let selected = latest_by_company(
         files.histories.iter().cloned(),
         skipped,

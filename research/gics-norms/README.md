@@ -1,0 +1,75 @@
+# Kalibracja norm GICS z 9 grudnia 2026 r.
+
+Tabela `data/raw/gics_norms.csv` zawiera jedną normę dla pary grupa GICS i wskaźnik. Program odczytuje tę wersję tabeli dla dat rankingu od 9 grudnia 2026 r. Wcześniejsze zapisane rankingi zachowują własne wersje zasad.
+
+## Próba
+
+`observations.csv` zawiera 147 obserwacji rocznych dla 30 spółek spoza grupy
+banków. Wykorzystano po jednym raporcie na rok obrotowy od 2021 do 2025.
+Ubezpieczyciele wchodzą za lata 2022–2025, z danymi porównawczymi 2022 według
+MSSF 17. W latach obrotowych LPP, Modivo i Pepco rzeczywista data końca roku
+różni się od 31 grudnia. Tabela zachowuje tę datę. Wykorzystano pełne okresy
+roczne, żeby uwzględnić sprzedaż i przepływy ze wszystkich sezonów. Próba jest
+celowa. Przypisania spółek spoza rankingu stosują grupy GICS według mapy i
+opisów działalności przyjętych w projekcie.
+
+| Grupa | Spółki w kalibracji |
+| --- | --- |
+| 1010 | MOL, ORLEN, UNIMOT |
+| 1510 | Kęty, KGHM, Stalprodukt |
+| 2010 | Budimex, Torpol, Unibep |
+| 2550 | Allegro, LPP, Modivo, Oponeo, Pepco, Wittchen |
+| 3010 | Dino, Eurocash, Żabka |
+| 4010 | Alior, Erste PL, mBank, Pekao, PKO BP |
+| 4020 | BEST, KRUK, XTB |
+| 4030 | Allianz, PZU, Talanx |
+| 5020 | CD PROJEKT, PlayWay, Ten Square Games |
+| 5510 | Enea, PGE, Tauron |
+
+Dane roczne pochodzą z archiwalnych tabel BiznesRadar i zestawień emitentów.
+W zestawieniach uwzględniono raporty skonsolidowane. Podsumowania CD PROJEKT
+wykorzystano dla wyniku i bilansu, w tym za 2024 r. w porównaniu w raporcie
+za 2025 r. Dla kapitału użyto kwoty przypadającej akcjonariuszom jednostki
+dominującej. Dane Allianz z zestawienia emitenta są zaokrąglone u źródła do
+mld EUR. Waluta i skala skracają się w ilorazach. Zapisano datę odczytu oraz
+adresy tabel dla każdej obserwacji. W grupach 4020 i 4030 do kalibracji wchodzi
+wyłącznie udział kapitału własnego w aktywach. W grupie 4020 KRUK i BEST
+zajmują się wierzytelnościami, a XTB prowadzi działalność maklerską.
+
+`bank_observations.csv` zawiera 27 odczytów kwartalnych z oryginalnych arkuszy
+finansowych i dokumentów kapitałowych za III kwartał 2024 r. do III kwartału
+2026 r. Wiersze z II i III kwartału 2026 korzystają z dołączonej tabeli bankowej.
+Wcześniejsze kwartały z pełnymi odczytami pobrano tym samym parserem ze stron
+emitentów. Liczba obserwacji różni się między bankami. Kwartał wchodzi do próby,
+jeśli odczytano wszystkie cztery miary z porównywalną definicją. W szczególności
+wykorzystano zysk za 12 miesięcy i właściwą średnią kapitału do wyliczenia ROE.
+Daty odczytu służą do dokumentacji próby, a nie do odtwarzania historycznych
+rekomendacji przed zamrożeniem normy.
+
+## Jedna reguła dla wszystkich grup
+
+Dla każdej spółki obliczono średnią arytmetyczną wskaźnika ze wszystkich
+dostępnych raportów. Średnia wyników spółek to `m`. Każdy emitent ma równą
+wagę. W tabeli średnią zapisuje się do czterech miejsc dla ilorazów i dwóch
+dla miar bankowych w procentach lub punktach procentowych.
+
+Wskaźnik otrzymuje 0, gdy `|x − m| ≤ 0,10 × |m|`. Powyżej tej tolerancji
+przyznawane są punkty +1 lub −1 zgodnie z kierunkiem wskaźnika. Niższa wartość
+jest korzystna dla relacji zobowiązań do kapitału, NPL i C/I. Reguła
+uwzględnia skalę miary bez dopasowania do cen lub stóp zwrotu. Zasady ujemnej
+relacji długu do kapitału, niedodatniego wskaźnika i nadwyżki CET1 opisano w
+[scoringu](../../SCORING.md).
+
+Przeliczenie kontrolne wykonuje się ręcznie z katalogu repozytorium:
+
+```bash
+cargo run --locked --offline --quiet -p rankr --example calibrate_gics_norms | diff -u data/raw/gics_norms.csv -
+```
+
+Przykład `calibrate_gics_norms` czyta zamrożone obserwacje i wypisuje tabelę.
+Przelicza się ją ręcznie. Do badania zwrotów wykorzystuje się obserwacje od
+daty zamrożenia i kontroluje wersję scoringu. W grupie 5020 pominięcie po
+kolei pojedynczych lat daje średnią marżę od 30,98% do 35,31%. Średnia z pięciu
+lat wynosi 33,40%.
+
+Źródła identyfikacji grup. [MSCI, GICS Methodology](https://www.msci.com/indexes/documents/methodology/1_MSCI_Global_Industry_Classification_Standard_GICS_Methodology_20250220.pdf) · [Biuletyn GPW, październik 2026](https://www.gpw.pl/pub/GPW/statystyki/statystyki_miesieczne/202610_GPW.pdf)

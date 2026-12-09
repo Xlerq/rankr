@@ -103,6 +103,7 @@ analytics/sample_output/*
 !data/raw/*_sample.json
 !data/raw/wig20_symbols.csv
 !data/raw/bank_fundamentals.csv
+!data/raw/gics_norms.csv
 !data/raw/wig20_portfolio_gpwbenchmark_sample.json
 !data/processed/.gitkeep
 !analytics/sample_output/.gitkeep

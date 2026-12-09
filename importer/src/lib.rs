@@ -10,6 +10,7 @@ pub mod data_collect;
 pub mod data_refresh;
 pub mod fundamental_points;
 pub mod fundamental_ratios;
+mod gics_norms;
 pub mod history;
 mod http;
 pub mod model;

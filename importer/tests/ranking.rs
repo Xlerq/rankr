@@ -307,7 +307,7 @@ fn archives_ranked_scores_with_utc_metadata_and_preserves_null_and_zero() {
 
     assert_eq!(snapshot["computed_at"], json!(computed_at));
     assert_eq!(snapshot["as_of"], AS_OF);
-    assert_eq!(snapshot["scoring_version"], rankr::ranking::SCORING_VERSION);
+    assert_eq!(snapshot["scoring_version"], "v3-bank-fundamentals");
     assert_eq!(snapshot["rows"], json!(rank(root)));
     assert_eq!(snapshot["rows"][0]["final_score"], 3);
     assert_eq!(snapshot["rows"][0]["sentiment_score"], 0);

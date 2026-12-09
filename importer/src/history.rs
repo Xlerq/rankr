@@ -58,38 +58,8 @@ impl GicsEntry {
     }
 }
 
-pub(crate) struct FundamentalPeer {
-    pub code: &'static str,
-    pub isin: &'static str,
-    name: &'static str,
-    pub group: u16,
-}
-
-// Project assignments for listed game developers. These are comparison companies only.
-pub(crate) const FUNDAMENTAL_PEERS: &[FundamentalPeer] = &[
-    FundamentalPeer {
-        code: "PLAYWAY",
-        isin: "PLPLAYW00015",
-        name: "PlayWay SA",
-        group: 5020,
-    },
-    FundamentalPeer {
-        code: "TSGAMES",
-        isin: "PLTSQGM00016",
-        name: "Ten Square Games SA",
-        group: 5020,
-    },
-];
-
-impl FundamentalPeer {
-    pub fn instrument(&self) -> Instrument {
-        Instrument {
-            code: self.code.into(),
-            isin: self.isin.into(),
-            name: self.name.into(),
-        }
-    }
-}
+// These companies were collected with v4 but were never members of the ranking.
+pub(crate) const CALIBRATION_ONLY_CODES: &[&str] = &["PLAYWAY", "TSGAMES"];
 
 /// Identifiers from the WIG20 map are bundled so they survive `cargo install`.
 pub struct YahooSymbolMap {

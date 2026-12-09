@@ -12,7 +12,7 @@ use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use crate::history::GicsEntry;
+use crate::{gics_norms, history::GicsEntry};
 
 pub(crate) const BANKS: u16 = 4010;
 const REPORTS_FILE: &str = "bank_fundamentals.csv";
@@ -93,7 +93,7 @@ impl BankReport {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct BankMetric {
     pub value_pct: Decimal,
-    pub median_pct: Decimal,
+    pub reference_pct: Decimal,
     pub points: i8,
 }
 
@@ -101,6 +101,7 @@ pub(crate) struct BankMetric {
 pub(crate) struct BankPoints {
     pub report: BankReport,
     pub metrics: [BankMetric; 4],
+    pub uses_industry_averages: bool,
 }
 
 impl BankPoints {
@@ -227,6 +228,25 @@ impl BankReports {
     /// Use the newest common quarter available before the UTC ranking day.
     /// The CSV records publication dates, so the effective date is the next day.
     pub fn scores(&self, as_of: NaiveDate) -> BTreeMap<String, BankPoints> {
+        let averages = gics_norms::BANKS.map(|metric| gics_norms::average(BANKS, metric, as_of));
+        if let [Some(roe), Some(npl), Some(cet1), Some(cost_income)] = averages {
+            let references = [roe, npl, cet1, cost_income];
+            let widths = references.map(gics_norms::tolerance);
+            let mut scored = BTreeMap::new();
+            for banks in self.periods.values().rev() {
+                for (code, revisions) in banks {
+                    let end = revisions.partition_point(|row| row.report.published < as_of);
+                    if let Some(row) = revisions[..end].last() {
+                        scored.entry(code.clone()).or_insert_with(|| BankPoints {
+                            report: row.report.clone(),
+                            metrics: score(row.values, references, widths),
+                            uses_industry_averages: true,
+                        });
+                    }
+                }
+            }
+            return scored;
+        }
         for banks in self.periods.values().rev() {
             let cohort: Vec<_> = banks
                 .values()
@@ -255,7 +275,8 @@ impl BankReports {
                         row.report.code.clone(),
                         BankPoints {
                             report: row.report.clone(),
-                            metrics: score(row.values, medians),
+                            metrics: score(row.values, medians, LEGACY_WIDTHS),
+                            uses_industry_averages: false,
                         },
                     )
                 })
@@ -265,26 +286,27 @@ impl BankReports {
     }
 }
 
-fn score(values: [Decimal; 4], medians: [Decimal; 4]) -> [BankMetric; 4] {
-    let bands = [
-        Decimal::TWO,
-        Decimal::new(5, 1),
-        Decimal::ONE,
-        Decimal::from(3),
-    ];
+const LEGACY_WIDTHS: [Decimal; 4] = [
+    Decimal::TWO,
+    Decimal::from_parts(5, 0, 0, false, 1),
+    Decimal::ONE,
+    Decimal::from_parts(3, 0, 0, false, 0),
+];
+
+fn score(values: [Decimal; 4], references: [Decimal; 4], widths: [Decimal; 4]) -> [BankMetric; 4] {
     let mut metrics = std::array::from_fn(|index| {
         let value = values[index];
-        let median = medians[index];
-        let delta = if matches!(index, 1 | 3) {
-            median - value
-        } else {
-            value - median
-        };
-        let band = bands[index];
+        let reference = references[index];
+        let width = widths[index];
+        let points = gics_norms::points(value, reference - width, reference + width);
         BankMetric {
             value_pct: value,
-            median_pct: median,
-            points: i8::from(delta > band) - i8::from(delta < -band),
+            reference_pct: reference,
+            points: if matches!(index, 1 | 3) {
+                -points
+            } else {
+                points
+            },
         }
     });
     let cet1 = &mut metrics[2];
@@ -305,21 +327,26 @@ mod tests {
         let decimals = |values: [i64; 4]| values.map(|value| Decimal::new(value, 1));
         let medians = decimals([180, 40, 50, 350]);
         assert_eq!(
-            score(decimals([200, 35, 60, 320]), medians).map(|metric| metric.points),
+            score(decimals([200, 35, 60, 320]), medians, LEGACY_WIDTHS).map(|metric| metric.points),
             [0; 4]
         );
         assert_eq!(
-            score(decimals([201, 34, 61, 319]), medians).map(|metric| metric.points),
+            score(decimals([201, 34, 61, 319]), medians, LEGACY_WIDTHS).map(|metric| metric.points),
             [1; 4]
         );
         assert_eq!(
-            score(decimals([159, 46, 39, 381]), medians).map(|metric| metric.points),
+            score(decimals([159, 46, 39, 381]), medians, LEGACY_WIDTHS).map(|metric| metric.points),
             [-1; 4]
         );
         let low_medians = decimals([180, 40, 10, 350]);
         for (headroom, expected) in [(9, -1), (10, 0), (29, 0), (30, 1)] {
             assert_eq!(
-                score(decimals([180, 40, headroom, 350]), low_medians)[2].points,
+                score(
+                    decimals([180, 40, headroom, 350]),
+                    low_medians,
+                    LEGACY_WIDTHS
+                )[2]
+                .points,
                 expected
             );
         }

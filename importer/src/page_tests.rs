@@ -124,7 +124,7 @@ fn financials_only_shows_equity_even_when_report_contains_positive_margins() {
         let html = ParsedHtml::parse_document(&render_company(&card(directory.path(), code)));
         assert_eq!(text(&html, ".metric h3"), ["Kapitał"]);
         assert!(text(&html, ".metric dt").contains(&"Wskaźnik".into()));
-        assert_eq!(text(&html, ".metric .arrow"), ["↑"]);
+        assert_eq!(text(&html, ".metric .score"), ["+1"]);
     }
 }
 
@@ -150,7 +150,7 @@ fn bank_card_and_ranking_use_the_same_four_indicators() {
             "Koszty do dochodów (C/I)"
         ]
     );
-    assert_eq!(text(&html, ".metric .arrow"), ["↓", "↓", "↑", "↓"]);
+    assert_eq!(text(&html, ".metric .score"), ["−1", "−1", "+1", "−1"]);
     assert!(text(&html, ".metric dt").contains(&"Mediana banków".into()));
 
     let index = ArchiveIndex::read(root).unwrap();
@@ -171,6 +171,15 @@ fn bank_card_and_ranking_use_the_same_four_indicators() {
         ["i"]
     );
     assert!(text(&html, "#help-cet1_headroom[role=tooltip]")[0].contains("pokrywania strat"));
+
+    let current = scorecard::load(&index, "ERSTEPL", crate::gics_norms::FROZEN_ON).unwrap();
+    let html = ParsedHtml::parse_document(&render_company(&current));
+    assert_eq!(
+        text(&html, "[data-metric=roe_ttm] dd")[..2],
+        ["16,68%", "19,41%"]
+    );
+    assert_eq!(text(&html, "[data-metric=roe_ttm] .score"), ["−1"]);
+    assert!(text(&html, "[data-metric=roe_ttm] dt").contains(&"Średnia w branży".into()));
 
     let before_reports = "2026-07-26".parse().unwrap();
     let card = scorecard::load(&index, "ALIOR", before_reports).unwrap();
@@ -270,7 +279,6 @@ fn card_exposes_report_units_amounts_ratios_and_technical_explanation() {
             .iter()
             .any(|s| s.contains("PLN × 1000"))
     );
-    assert!(text(&html, "svg").is_empty());
     for path in [
         "/sezonowosc?spolka=KGHM",
         "/historia?spolka=KGHM",
@@ -282,121 +290,62 @@ fn card_exposes_report_units_amounts_ratios_and_technical_explanation() {
 }
 
 #[test]
-fn cd_projekt_uses_same_period_gics_peers_in_ranking_and_card() {
+fn frozen_gics_averages_match_ranking_and_ignore_new_peer_reports() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
-    let write = |path: &str, code: &str, isin: &str, income, period, fetched_at| {
+    let write = |path: &str, code: &str, income| {
         let mut input = report(code);
-        input["instrument"]["isin"] = json!(isin);
         input["fundamentals"]["net_income_parent"] = json!(income);
-        input["fundamentals"]["report_period"] = json!(period);
-        input["fetched_at"] = json!(fetched_at);
+        input["fetched_at"] = json!("2026-12-08T17:00:00Z");
         write_json(root, path, &input);
     };
-    let period = "I-II kw. 2026";
-    let available = "2026-09-18T17:00:00Z";
-    write(
-        "CDR/fundamentals.json",
-        "CDPROJEKT",
-        "PLOPTTC00011",
-        500,
-        period,
-        available,
-    );
-    let baseline = card(root, "CDPROJEKT");
-    assert_eq!(
-        baseline.scores.fundamental.unwrap().0.net_margin_points,
-        Some(1)
-    );
-
-    write(
-        "PLAYWAY/fundamentals.json",
-        "PLAYWAY",
-        "PLPLAYW00015",
-        400,
-        period,
-        available,
-    );
-    write(
-        "TSGAMES/fundamentals.json",
-        "TSGAMES",
-        "PLTSQGM00016",
-        640,
-        period,
-        available,
-    );
-    write(
-        "future/fundamentals.json",
-        "TSGAMES",
-        "PLTSQGM00016",
-        1,
-        period,
-        "2026-09-20T08:00:00Z",
-    );
-    write(
-        "out-of-group/fundamentals.json",
-        "DINOPL",
-        "PLDINPL00011",
-        0,
-        period,
-        available,
-    );
-    let company = card(root, "CDPROJEKT");
-    assert_eq!(
-        company
-            .scores
-            .fundamental
-            .as_ref()
-            .unwrap()
-            .0
-            .net_margin_points,
-        Some(0)
-    );
-    let html = ParsedHtml::parse_document(&render_company(&company));
+    write("CDR/fundamentals.json", "CDPROJEKT", 500);
+    let date = crate::gics_norms::FROZEN_ON;
+    let load = || scorecard::load(&ArchiveIndex::read(root).unwrap(), "CDPROJEKT", date).unwrap();
+    let before = load();
+    let points = &before.scores.fundamental.as_ref().unwrap().0;
+    assert_eq!(points.net_margin_points, Some(1));
+    let html = ParsedHtml::parse_document(&render_company(&before));
     assert_eq!(
         text(&html, "[data-metric=net_margin] dd"),
-        ["500", "1000", "50%", "52%", "50% – 54%", "2"]
+        ["500", "1000", "50%", "33,4%"]
     );
-    let ranking = rank_directory(root, as_of()).unwrap();
+    assert_eq!(text(&html, ".fundamental-benchmark"), ["Grupa GICS 5020"]);
+    assert_eq!(
+        text(&html, "[data-metric=net_margin] dt").last().unwrap(),
+        "Średnia w branży"
+    );
+    assert_eq!(text(&html, "[data-metric=net_margin] .score"), ["+1"]);
+    assert_eq!(text(&html, ".total > span"), ["Wynik"]);
+
+    write("calibration/PLAYWAY/fundamentals.json", "PLAYWAY", 100_000);
+    write("calibration/TSGAMES/fundamentals.json", "TSGAMES", -100_000);
+    let after = load();
+    assert_eq!(after.scores.fundamental.as_ref().unwrap().0, *points);
+    let ranking = rank_directory(root, date).unwrap();
     assert!(ranking.skipped.is_empty());
-    assert_eq!(ranking.rows.len(), 2);
-    let entry = ranking
-        .rows
-        .iter()
-        .find(|row| row.code == "CDPROJEKT")
-        .unwrap();
+    assert_eq!(ranking.rows.len(), 1);
     assert_eq!(
-        entry.fundamental_score,
-        company.scores.row.fundamental_score
+        ranking.rows[0].fundamental_score,
+        after.scores.row.fundamental_score
     );
 
-    write(
-        "CDR/fundamentals.json",
-        "CDPROJEKT",
-        "PLOPTTC00011",
-        550,
-        period,
-        available,
-    );
-    let company = card(root, "CDPROJEKT");
-    assert_eq!(
-        company.scores.fundamental.unwrap().0.net_margin_points,
-        Some(1)
-    );
-
-    write(
-        "TSGAMES/fundamentals.json",
-        "TSGAMES",
-        "PLTSQGM00016",
-        640,
-        "I-III kw. 2026",
-        available,
-    );
-    let company = card(root, "CDPROJEKT");
-    let points = company.scores.fundamental.unwrap().0;
-    let band = points.peer_bands[0].unwrap();
-    assert_eq!(band.count, 1);
-    assert_eq!(band.median, Decimal::new(4, 1));
+    for (income, expected, label) in [(350, 0, "0"), (290, -1, "−1")] {
+        write("CDR/fundamentals.json", "CDPROJEKT", income);
+        let scored = load();
+        assert_eq!(
+            scored
+                .scores
+                .fundamental
+                .as_ref()
+                .unwrap()
+                .0
+                .net_margin_points,
+            Some(expected)
+        );
+        let html = ParsedHtml::parse_document(&render_company(&scored));
+        assert_eq!(text(&html, "[data-metric=net_margin] .score"), [label]);
+    }
 }
 
 #[test]

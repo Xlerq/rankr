@@ -1,4 +1,4 @@
-//! Index archive paths once for company data and industry-group comparisons.
+//! Index archive paths once, so a company request opens only its own source files.
 
 use std::{
     collections::BTreeMap,

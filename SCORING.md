@@ -53,83 +53,49 @@ Obliczenia używają `Decimal`. Mnożnik `unit_multiplier` opisuje jednostkę
 kwot raportu. W ilorazach wspólny mnożnik licznika i mianownika się skraca.
 Zysk netto i kapitał własny dotyczą udziałowców jednostki dominującej.
 
-Wersja `v4-gics-peer-fundamentals` wyznacza próg osobno dla każdego wskaźnika.
-Punktem odniesienia jest mediana wartości innych spółek z tej samej grupy
-branżowej GICS. Program bierze po jednym najnowszym dostępnym raporcie na
-spółkę i porównuje zgodny okres oraz typ raportu (jednostkowy lub skonsolidowany).
-Dla CD PROJEKT do grupy `5020` dodano PlayWay i Ten Square Games. Pobierane są
-dla nich fundamenty GPW / Notoria, a wiersze rankingu obejmują spółki z mapy WIG20.
+Od 9 grudnia 2026 r. (`v6-frozen-gics-averages`) punktem odniesienia jest stała
+średnia arytmetyczna dla grupy GICS i wskaźnika. Najpierw liczy się średnią z
+raportów każdej spółki, potem średnią wyników spółek. Dzięki temu każdy emitent
+ma równą wagę. Tabela `data/raw/gics_norms.csv` zawiera średnie, datę zamrożenia
+i metadane próby. Dane obejmują lata obrotowe 2021–2025 (ubezpieczenia
+2022–2025) oraz III kw. 2024–III kw. 2026 dla banków.
+[Źródła i przeliczenie średnich](research/gics-norms/README.md).
 
-Przedział neutralny obejmuje medianę ±2 p.p. dla marż, ±10 p.p. dla udziału
-kapitału poza sektorem finansowym i ±1 p.p. dla udziału kapitału w tym sektorze.
-Dla zobowiązań do kapitału i przepływów do zysku szerokość po każdej stronie
-median wynosi 0,5 jednostki wskaźnika. Granice należą do przedziału neutralnego.
-Wyższa wartość daje punkt dodatni, a dla zobowiązań kierunek jest odwrotny.
-Wartość niedodatnia marży, udziału kapitału lub przepływów do zysku nie dostaje
-punktu dodatniego. Ujemne zobowiązania do kapitału dają −1 i są pomijane przy
-wyliczaniu mediany. Karta pokazuje medianę, przedział oraz liczbę porównań. Przy
-jednej spółce mediana odpowiada jej wartości, więc próg zależy od jednego raportu.
+Odchylenie do **10% wartości bezwzględnej średniej** włącznie daje **0**.
+Większe odchylenie w korzystnym kierunku daje **+1**, a w niekorzystnym **−1**.
+Przy średniej 10% tolerancja wynosi 1 p.p. Zapisane średnie i tolerancja
+pozostają stałe przy kolejnych uruchomieniach.
 
-Gdy dla danego wskaźnika brakuje porównania, obowiązują poniższe progi stałe.
+| Wskaźnik poza sektorem finansowym | Wzór | Korzystny kierunek |
+| --- | --- | --- |
+| `net_margin` | zysk netto / przychody | Wyższa wartość |
+| `operating_margin` | zysk operacyjny / przychody | Wyższa wartość |
+| `equity_ratio` | kapitał własny / aktywa | Wyższa wartość |
+| `debt_to_equity` | (zobowiązania długoterminowe + krótkoterminowe) / kapitał własny | Niższa wartość |
+| `ocf_to_net_income` | przepływy operacyjne / zysk netto | Wyższa wartość |
 
-| Wskaźnik | Wzór | +1 | −1 |
-| --- | --- | --- | --- |
-| `net_margin` | zysk netto / przychody | > 0,02 | < −0,02 |
-| `operating_margin` | zysk operacyjny / przychody | > 0,02 | < −0,02 |
-| `equity_ratio` | kapitał własny / aktywa | > 0,50 | < 0,30 |
-| `debt_to_equity` | (zobowiązania długoterminowe + krótkoterminowe) / kapitał własny | 0 ≤ x < 0,50 | < 0 lub > 1,50 |
-| `ocf_to_net_income` | przepływy operacyjne / zysk netto | > 1 | < 0 |
-
-Pozostałe wartości dają **0**. Brak danych lub mianownik 0 → **null**.
-Oba składniki zobowiązań muszą być dostępne. Zysk netto ≤ 0 oznacza
-`ocf_to_net_income = null`.
-
-**Pozostałe Financials (GICS 40, poza grupą 4010)** mają jeden punktowany wskaźnik,
-`equity_ratio`. Dla progu stałego obowiązuje reguła
-**powyżej 0,10 → +1, poniżej 0,08 → −1, inaczej 0**.
-Tak liczone są PZU i KRUK. Pozostałe cztery punkty są `null`.
-
-`fundamental_score` jest sumą dostępnych punktów; brak wszystkich daje `null`.
-Zakres wynosi **od −5 do +5** poza Financials i **od −1 do +1** dla Financials poza bankami.
+Brak danych albo mianownik równy zero daje `null`. Relacja przepływów do zysku
+wymaga dodatniego zysku. Niedodatnia wartość wskaźnika z kierunkiem „powyżej”
+może dostać najwyżej 0. Ujemna relacja zobowiązań do kapitału daje −1 i jest
+pomijana przy kalibracji. Ocena poza sektorem finansowym ma zakres od −5 do +5.
+W grupach `4020` i `4030` oceniany jest tylko `equity_ratio`, w zakresie od −1 do +1.
+Dla obliczeń przed datą kalibracji obowiązują pierwotne progi sektorowe.
 
 ### Banki (GICS 4010)
 
-Każdy z czterech wskaźników daje −1, 0 albo +1. Punkt wymaga różnicy od mediany
-banków większej od podanej granicy. Suma wynosi **od −4 do +4**.
+Punktację ustala się dla ROE za 12 miesięcy, udziału kredytów niepracujących
+(NPL), nadwyżki CET1 i kosztów do dochodów (C/I). Dodatni punkt daje wyższy
+ROE lub większa nadwyżka CET1 oraz niższy NPL lub C/I. Nadwyżka CET1 poniżej
+1 p.p. daje −1, a do +1 potrzeba co najmniej 3 p.p. nadwyżki. Zakres oceny banku
+wynosi od −4 do +4. Banki korzystają z tabeli `4010`, a program wybiera ostatni
+raport danego banku dostępny przed dniem rankingu UTC. Dla dat sprzed kalibracji
+używa wcześniejszej metody opartej na komplecie raportów i medianie kwartału.
 
-| Wskaźnik | Różnica od mediany | Kierunek na +1 |
-| --- | ---: | --- |
-| ROE za 12 miesięcy | 2 p.p. | Powyżej |
-| Udział kredytów niepracujących (NPL) | 0,5 p.p. | Poniżej |
-| CET1 ponad wymóg banku | 1 p.p. | Powyżej |
-| Kwartalne koszty do dochodów (C/I) | 3 p.p. | Poniżej |
-
-ROE to zysk netto za cztery kwartały podzielony przez średnią kapitału
-z końca kwartału i tego samego dnia rok wcześniej. Nadwyżka CET1 poniżej
-1 p.p. daje −1, a do +1 potrzeba co najmniej 3 p.p. nadwyżki i odpowiedniej
-przewagi nad medianą. Jest to ocena kondycji banku w grupie porównawczej.
-
-Program wybiera najnowszy zakończony kwartał, którego raporty wszystkich banków
-były dostępne przed dniem rankingu UTC. Przy braku pełnego nowszego zestawu
-obowiązuje poprzedni pełny kwartał. Brak jakiegokolwiek pełnego zestawu daje
-`null`.
-
-Raporty za II i III kwartał 2026 są w dołączonym `data/raw/bank_fundamentals.csv`.
-Część danych z II kwartału pochodzi z porównawczych kolumn arkuszy z III kwartału.
-Mogą się w nich znaleźć korekty wprowadzone po pierwszej publikacji.
-
-Od IV kwartału 2026 `rankr` przy starcie pobiera brakujące raporty Aliora, Erste,
-mBanku, Pekao i PKO BP z ich stron relacji inwestorskich. Czyta arkusze w Rust,
-a tabele z PDF przez `pdftotext` z pakietu Poppler. Zapisuje po jednym pełnym
-odczycie banku na kwartał wraz z adresami źródeł w podkatalogu `bank_reports/` archiwum.
-Do rankingu odczyt wchodzi od następnego dnia UTC po zapisaniu. Przy braku raportu,
-błędzie odczytu albo braku programu `pdftotext` obowiązuje ostatni pełny zestaw.
-
-Ręczne uzupełnienia i korekty można dodać w pliku
-`bank_fundamentals.csv` w katalogu archiwum z tym samym nagłówkiem. Daty mają format
-`YYYY-MM-DD`, kwoty są w mln PLN, a 25% zapisuje się jako `25`. Do korekty stosuje
-się kolejny wiersz z datą publikacji korekty. Po zapisaniu pliku należy ponownie
-uruchomić program.
+Raporty banków za II i III kwartał 2026 są w `data/raw/bank_fundamentals.csv`.
+Część porównań z II kwartału pochodzi z późniejszych publikacji. Aplikacja
+pobiera brakujące raporty ze stron banków i archiwizuje pełne odczyty w
+`bank_reports/`. Ręczne korekty można dodać w `bank_fundamentals.csv` w katalogu
+archiwum, zachowując nagłówek i wpisując datę publikacji korekty.
 
 ## Sentiment: zmiana ujawnionych pozycji krótkich
 

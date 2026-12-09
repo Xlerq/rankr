@@ -13,7 +13,7 @@ use tempfile::NamedTempFile;
 
 use crate::{
     model::{DailyPriceHistory, FundamentalSnapshot, RawDocument, ShortsSnapshot, Source},
-    ranking::{RankingRow, SCORING_VERSION},
+    ranking::{RankingRow, scoring_version},
 };
 
 /// An immutable fetch directory. Each collection preserves previous observations.
@@ -107,7 +107,7 @@ pub fn save_ranking(
         &Snapshot {
             computed_at,
             as_of: computed_at.date_naive(),
-            scoring_version: SCORING_VERSION,
+            scoring_version: scoring_version(computed_at.date_naive()),
             rows,
         },
     )?;

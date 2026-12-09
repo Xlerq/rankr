@@ -595,16 +595,21 @@ fn metric_help(key: &str, title: &str, text: &str) -> String {
     )
 }
 
-fn card_metric(
-    (key, title, help): (&str, &str, &str),
-    points: Option<i8>,
-    details: &str,
-) -> String {
+fn card_metric((key, title, help): (&str, &str, &str), points: String, details: &str) -> String {
     format!(
-        r#"<article class="metric" data-metric="{key}"><div class="metric-heading"><div class="metric-title"><h3>{title}</h3>{}</div>{}</div><dl>{details}</dl></article>"#,
+        r#"<article class="metric" data-metric="{key}"><div class="metric-heading"><div class="metric-title"><h3>{title}</h3>{}</div>{points}</div><dl>{details}</dl></article>"#,
         metric_help(key, title, help),
-        score(points, true),
     )
+}
+
+fn fundamental_metric_points(points: Option<i8>) -> String {
+    let (class, label) = match points {
+        Some(1) => ("positive", "+1"),
+        Some(0) => ("neutral", "0"),
+        Some(-1) => ("negative", "−1"),
+        _ => return score(points, false),
+    };
+    format!("<span class=\"score {class}\">{label}</span>")
 }
 
 fn render_fundamental(card: &CompanyCard) -> String {
@@ -613,19 +618,19 @@ fn render_fundamental(card: &CompanyCard) -> String {
             .scores
             .bank
             .as_ref()
-            .map(render_bank_fundamental)
+            .map(|bank| render_bank_fundamental(bank, card.scores.gics_group))
             .unwrap_or_default();
     }
     let Some((p, snapshot)) = &card.scores.fundamental else {
         return String::new();
     };
     let [
-        net_margin_band,
-        operating_margin_band,
-        equity_band,
-        debt_band,
-        cash_flow_band,
-    ] = p.peer_bands;
+        net_margin_mean,
+        operating_margin_mean,
+        equity_mean,
+        debt_mean,
+        cash_flow_mean,
+    ] = p.industry_averages;
     let f = &snapshot.fundamentals;
     let unit = format!("{} × {}", f.currency, f.unit_multiplier);
     let mut body = format!(
@@ -639,10 +644,9 @@ fn render_fundamental(card: &CompanyCard) -> String {
         ]
         .concat(),
     );
-    body.push_str(&format!(
-        "<p class=\"fundamental-benchmark\">Grupa GICS {}. Progi branżowe korzystają z raportów innych spółek za ten sam okres. Przy braku porównania obowiązują progi stałe.</p>",
-        card.scores.gics_group,
-    ));
+    if p.industry_averages.iter().any(Option::is_some) {
+        body.push_str(&fundamental_benchmark(card.scores.gics_group));
+    }
     // The remaining Financials companies use the equity ratio.
     if card.scores.row.gics_sector != "Financials" {
         body.push_str(&metric(
@@ -653,7 +657,7 @@ fn render_fundamental(card: &CompanyCard) -> String {
             ),
             p.net_margin_points,
             p.ratios.net_margin,
-            net_margin_band,
+            net_margin_mean,
             true,
             &unit,
             &[
@@ -669,7 +673,7 @@ fn render_fundamental(card: &CompanyCard) -> String {
             ),
             p.operating_margin_points,
             p.ratios.operating_margin,
-            operating_margin_band,
+            operating_margin_mean,
             true,
             &unit,
             &[
@@ -686,7 +690,7 @@ fn render_fundamental(card: &CompanyCard) -> String {
         ),
         p.equity_ratio_points,
         p.ratios.equity_ratio,
-        equity_band,
+        equity_mean,
         true,
         &unit,
         &[
@@ -703,7 +707,7 @@ fn render_fundamental(card: &CompanyCard) -> String {
             ),
             p.debt_to_equity_points,
             p.ratios.debt_to_equity,
-            debt_band,
+            debt_mean,
             false,
             &unit,
             &[
@@ -720,7 +724,7 @@ fn render_fundamental(card: &CompanyCard) -> String {
             ),
             p.ocf_to_net_income_points,
             p.ratios.ocf_to_net_income,
-            cash_flow_band,
+            cash_flow_mean,
             false,
             &unit,
             &[
@@ -732,7 +736,11 @@ fn render_fundamental(card: &CompanyCard) -> String {
     body
 }
 
-fn render_bank_fundamental(bank: &crate::bank_fundamentals::BankPoints) -> String {
+fn fundamental_benchmark(group: u16) -> String {
+    format!("<p class=\"fundamental-benchmark\">Grupa GICS {group}</p>")
+}
+
+fn render_bank_fundamental(bank: &crate::bank_fundamentals::BankPoints, group: u16) -> String {
     let report = &bank.report;
     let labels = [
         (
@@ -772,6 +780,9 @@ fn render_bank_fundamental(bank: &crate::bank_fundamentals::BankPoints) -> Strin
         ]
         .concat(),
     );
+    if bank.uses_industry_averages {
+        body.push_str(&fundamental_benchmark(group));
+    }
     for (index, (heading, metric)) in labels.into_iter().zip(bank.metrics).enumerate() {
         let value = |value| {
             if index == 2 {
@@ -781,7 +792,12 @@ fn render_bank_fundamental(bank: &crate::bank_fundamentals::BankPoints) -> Strin
             }
         };
         let mut details = datum("Wskaźnik", &value(metric.value_pct));
-        details.push_str(&datum("Mediana banków", &value(metric.median_pct)));
+        let label = if bank.uses_industry_averages {
+            "Średnia w branży"
+        } else {
+            "Mediana banków"
+        };
+        details.push_str(&datum(label, &value(metric.reference_pct)));
         match index {
             0 => {
                 details.push_str(&datum(
@@ -803,7 +819,11 @@ fn render_bank_fundamental(bank: &crate::bank_fundamentals::BankPoints) -> Strin
             }
             _ => {}
         }
-        body.push_str(&card_metric(heading, Some(metric.points), &details));
+        body.push_str(&card_metric(
+            heading,
+            fundamental_metric_points(Some(metric.points)),
+            &details,
+        ));
     }
     body
 }
@@ -812,7 +832,7 @@ fn metric(
     heading: (&str, &str, &str),
     points: Option<i8>,
     ratio: Option<Decimal>,
-    peer_band: Option<crate::fundamental_points::PeerBand>,
+    industry_average: Option<Decimal>,
     percent: bool,
     unit: &str,
     amounts: &[(&str, Option<Decimal>)],
@@ -825,24 +845,14 @@ fn metric(
         ));
     }
     details.push_str(&datum("Wskaźnik", &card_decimal(ratio, percent)));
-    if let Some(band) = peer_band.filter(|_| ratio.is_some()) {
-        details.push_str(&datum(
-            "Mediana grupy GICS",
-            &card_decimal(Some(band.median), percent),
-        ));
-        details.push_str(&datum(
-            "Przedział neutralny",
-            &format!(
-                "{} – {}",
-                card_decimal(Some(band.low), percent),
-                card_decimal(Some(band.high), percent)
-            ),
-        ));
-        details.push_str(&datum("Spółki porównawcze", &band.count.to_string()));
+    if let Some(average) = industry_average {
+        let places = if percent { 2 } else { 4 };
+        let average = format_decimal(Some(average), percent, places).replace('.', ",");
+        details.push_str(&datum("Średnia w branży", &average));
     } else if ratio.is_some() {
         details.push_str(&datum("Punkt odniesienia", "Progi stałe"));
     }
-    card_metric(heading, points, &details)
+    card_metric(heading, fundamental_metric_points(points), &details)
 }
 
 fn render_technical(card: &CompanyCard) -> String {
@@ -856,7 +866,7 @@ fn render_technical(card: &CompanyCard) -> String {
             "Sezonowość",
             "Średnia zmiana ceny w tym samym miesiącu w poprzednich latach. Liczba lat mówi, ile zakończonych miesięcy weszło do obliczenia.",
         ),
-        t.seasonality_points,
+        score(t.seasonality_points, true),
         &[
             datum("Średni zwrot R", &card_decimal(e.r, true)),
             datum("Liczba lat", &e.years.to_string()),
@@ -869,7 +879,7 @@ fn render_technical(card: &CompanyCard) -> String {
             "Trend SMA200",
             "SMA200 to średnia cen zamknięcia z ostatnich 200 sesji. Odchylenie pokazuje, jak daleko od tej średniej leży ostatnia cena zamknięcia.",
         ),
-        Some(t.trend_points),
+        score(Some(t.trend_points), true),
         &[
             datum("Ostatnie zamknięcie", &card_decimal(e.close, false)),
             datum("Data ostatniej sesji", &e.last_session.map(|date| date.format("%d.%m.%Y").to_string()).unwrap_or_default()),
