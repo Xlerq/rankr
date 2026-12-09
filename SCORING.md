@@ -55,7 +55,7 @@ Obliczenia używają `Decimal`. Mnożnik `unit_multiplier` opisuje jednostkę
 kwot raportu. W ilorazach wspólny mnożnik licznika i mianownika się skraca.
 Zysk netto i kapitał własny dotyczą udziałowców jednostki dominującej.
 
-W wersji `v7-frozen-gics-medians` punktem odniesienia jest mediana średnich
+W wersji `v9-financials-four-metrics` punktem odniesienia jest mediana średnich
 poszczególnych spółek. Każdy emitent ma równą wagę. Tabela
 `data/raw/gics_norms.csv` zawiera zamrożone mediany, połówki pasm i rozstępy.
 Dane obejmują lata obrotowe 2021–2025 (ubezpieczenia 2022–2025) oraz
@@ -63,12 +63,13 @@ III kw. 2024–III kw. 2026 dla banków.
 [Źródła i kalibracja norm](research/gics-norms/README.md).
 
 Połówka pasma to większa z 10% wartości bezwzględnej mediany i minimum dla
-wskaźnika. Minima wynoszą 2 p.p. dla marż, 3 p.p. dla udziału kapitału oraz
-0,5 dla relacji zobowiązań do kapitału i przepływów do zysku. Dla ROE, NPL,
+wskaźnika. Minima wynoszą 2 p.p. dla marż, 3 p.p. dla udziału kapitału,
+0,25 p.p. dla relacji wyniku do aktywów i 0,5 dla relacji zobowiązań do kapitału
+oraz przepływów do zysku. Dla ROE, NPL,
 nadwyżki CET1 i kosztów do dochodów wynoszą odpowiednio 2, 0,5, 1 i 3 p.p.
 Odchylenie w paśmie, łącznie z granicami, daje **0**. Poza pasmem korzystny
-kierunek daje **+1**, a niekorzystny **−1**. Rozstęp średnich przekraczający
-cztery pełne szerokości pasma oznacza brak wspólnej normy i brak punktacji.
+kierunek daje **+1**, a niekorzystny **−1**. Rozstęp opisuje zróżnicowanie średnich spółek. Punktację wyznaczają
+mediana i połówka pasma.
 
 | Wskaźnik poza sektorem finansowym | Wzór | Korzystny kierunek |
 | --- | --- | --- |
@@ -80,11 +81,29 @@ cztery pełne szerokości pasma oznacza brak wspólnej normy i brak punktacji.
 
 Brak danych albo mianownik równy zero daje `null`. Relacja przepływów do zysku
 wymaga dodatniego zysku. Niedodatnia wartość wskaźnika z kierunkiem „powyżej”
-może dostać najwyżej 0. Ujemna relacja zobowiązań do kapitału daje −1, gdy istnieje norma, i jest
-pomijana przy kalibracji. Ocena poza sektorem finansowym ma najwyżej pięć
-punktowanych wskaźników. Zakres sumy zależy od liczby wskaźników z ustaloną normą.
-W grupach `4020` i `4030` oceniany jest tylko `equity_ratio`, w zakresie od −1 do +1.
+może dostać najwyżej 0. Ujemna relacja zobowiązań do kapitału daje `null` i jest pomijana przy
+kalibracji. Przy komplecie danych ocena poza sektorem finansowym obejmuje
+pięć wskaźników i ma zakres od −5 do +5.
 Dla obliczeń przed datą kalibracji obowiązują pierwotne progi sektorowe.
+
+### Usługi finansowe i ubezpieczenia (GICS 4020 i 4030)
+
+Każda grupa ma osobny zestaw czterech zamrożonych norm. Przy komplecie danych
+fundament ma zakres od −4 do +4.
+
+| Wskaźnik | Wzór |
+| --- | --- |
+| `equity_ratio` | kapitał własny / aktywa |
+| `net_return_on_assets` | zysk netto / aktywa × 4 / liczba kwartałów |
+| `operating_return_on_assets` | wynik operacyjny / aktywa × 4 / liczba kwartałów |
+| `ocf_to_net_income` | przepływy operacyjne / zysk netto |
+
+Wyższa wartość jest korzystna w każdej z czterech miar. Dwie relacje wyniku
+korzystają z aktywów na koniec okresu, a wynik narastający przeliczają na skalę
+roczną. Jest to przybliżenie wrażliwe na sezonowość. Obydwie miary mierzą
+rentowność tych samych aktywów na różnych poziomach rachunku wyników.
+Przepływy w spółkach finansowych mogą zmieniać się wraz z zakupami portfeli
+wierzytelności lub przepływami środków klientów.
 
 ### Banki (GICS 4010)
 

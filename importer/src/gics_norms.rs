@@ -16,6 +16,8 @@ pub(crate) enum Metric {
     EquityRatio,
     DebtToEquity,
     OcfToNetIncome,
+    NetReturnOnAssets,
+    OperatingReturnOnAssets,
     Roe,
     Npl,
     Cet1Headroom,
@@ -35,6 +37,8 @@ pub(crate) const BANKS: [Metric; 4] = [
     Metric::Cet1Headroom,
     Metric::CostIncome,
 ];
+pub(crate) const FINANCIAL_ASSET_RETURNS: [Metric; 2] =
+    [Metric::NetReturnOnAssets, Metric::OperatingReturnOnAssets];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Benchmark {
@@ -61,12 +65,12 @@ struct Row {
     frozen_on: NaiveDate,
     companies: usize,
     observations: usize,
-    median: Option<Decimal>,
-    half_width: Option<Decimal>,
+    median: Decimal,
+    half_width: Decimal,
 }
 
-fn benchmarks() -> &'static BTreeMap<(u16, Metric), Option<Benchmark>> {
-    static BENCHMARKS: OnceLock<BTreeMap<(u16, Metric), Option<Benchmark>>> = OnceLock::new();
+fn benchmarks() -> &'static BTreeMap<(u16, Metric), Benchmark> {
+    static BENCHMARKS: OnceLock<BTreeMap<(u16, Metric), Benchmark>> = OnceLock::new();
     BENCHMARKS.get_or_init(|| {
         let mut reader =
             csv::Reader::from_reader(include_bytes!("../../data/raw/gics_norms.csv").as_slice());
@@ -79,13 +83,11 @@ fn benchmarks() -> &'static BTreeMap<(u16, Metric), Option<Benchmark>> {
                     && row.period_start < row.period_end
                     && row.period_end < row.frozen_on
                     && row.frozen_on == FROZEN_ON
+                    && row.half_width > Decimal::ZERO
             );
-            let benchmark = match (row.median, row.half_width) {
-                (Some(median), Some(half_width)) if half_width > Decimal::ZERO => {
-                    Some(Benchmark { median, half_width })
-                }
-                (None, None) => None,
-                _ => panic!("incomplete GICS benchmark"),
+            let benchmark = Benchmark {
+                median: row.median,
+                half_width: row.half_width,
             };
             assert!(rows.insert((row.group, row.metric), benchmark).is_none());
         }
@@ -94,7 +96,7 @@ fn benchmarks() -> &'static BTreeMap<(u16, Metric), Option<Benchmark>> {
 }
 
 pub(crate) fn benchmark(group: u16, metric: Metric) -> Option<Benchmark> {
-    benchmarks().get(&(group, metric)).copied().flatten()
+    benchmarks().get(&(group, metric)).copied()
 }
 
 // Used with a consistent direction across the company and bank templates.
@@ -111,7 +113,12 @@ mod tests {
         for gics in crate::history::gics_map().unwrap().values() {
             let metrics: &[Metric] = match gics.gics_sector_code {
                 40 if gics.is_bank() => &BANKS,
-                40 => &[Metric::EquityRatio],
+                40 => &[
+                    Metric::EquityRatio,
+                    Metric::OcfToNetIncome,
+                    Metric::NetReturnOnAssets,
+                    Metric::OperatingReturnOnAssets,
+                ],
                 _ => &COMPANIES,
             };
             for &metric in metrics {

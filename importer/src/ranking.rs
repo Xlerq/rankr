@@ -16,7 +16,7 @@ use crate::{
 };
 
 /// Increment when scoring formulas, observation periods, thresholds or family weights change.
-pub const SCORING_VERSION: &str = "v7-frozen-gics-medians";
+pub const SCORING_VERSION: &str = "v9-financials-four-metrics";
 
 pub(crate) fn scoring_version(as_of: NaiveDate) -> &'static str {
     if as_of >= FROZEN_ON {

@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use anyhow::{Context, ensure};
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 
@@ -27,6 +27,63 @@ pub(crate) struct CompanyCard {
     pub currency: String,
     pub saved_scores: Vec<SavedScore>,
     pub closes: Vec<CloseCandle>,
+    pub historical_net_margin: Option<HistoricalNetMargin>,
+}
+
+pub(crate) struct HistoricalNetMargin {
+    pub median: Decimal,
+    pub first_year: i32,
+    pub last_year: i32,
+}
+
+#[derive(Deserialize)]
+struct AnnualMarginInput<'a> {
+    code: &'a str,
+    period_end: NaiveDate,
+    observed_on: NaiveDate,
+    revenue: Option<Decimal>,
+    net_income_parent: Option<Decimal>,
+}
+
+fn historical_net_margin(code: &str, as_of: NaiveDate) -> Option<HistoricalNetMargin> {
+    let mut csv = csv::Reader::from_reader(
+        include_bytes!("../../research/gics-norms/observations.csv").as_slice(),
+    );
+    let mut record = csv::StringRecord::new();
+    let headers = csv
+        .headers()
+        .expect("bundled financial history headers")
+        .clone();
+    let mut ratios = Vec::new();
+    while csv
+        .read_record(&mut record)
+        .expect("bundled financial history row")
+    {
+        let row: AnnualMarginInput<'_> = record
+            .deserialize(Some(&headers))
+            .expect("bundled financial history values");
+        if row.code == code && row.period_end < as_of && row.observed_on <= as_of {
+            let ratio = row
+                .net_income_parent
+                .zip(row.revenue.filter(|revenue| *revenue > Decimal::ZERO))
+                .and_then(|(net, revenue)| net.checked_div(revenue));
+            ratios.push((row.period_end.year(), ratio));
+        }
+    }
+    ratios.sort_unstable_by_key(|(year, _)| *year);
+    let [.., (first, Some(a)), (middle, Some(b)), (last, Some(c))] = ratios.as_slice() else {
+        return None;
+    };
+    if *middle != first + 1 || *last != middle + 1 {
+        return None;
+    }
+    let mut values = [*a, *b, *c];
+    values.sort_unstable();
+    Some(HistoricalNetMargin {
+        median: values[1],
+        first_year: *first,
+        last_year: *last,
+    })
 }
 
 pub(crate) struct CompanyScores {
@@ -160,6 +217,9 @@ pub(crate) fn load(index: &ArchiveIndex, code: &str, as_of: NaiveDate) -> Option
             .cloned()
             .collect(),
         closes,
+        historical_net_margin: (gics.gics_industry_group_code == 5020)
+            .then(|| historical_net_margin(code, as_of))
+            .flatten(),
     })
 }
 
@@ -197,11 +257,11 @@ fn read_inputs(
     )
     .remove(code)
     .and_then(|(source_file, report)| {
-        match fundamental_ratios::calculate(&report.fundamentals) {
-            Ok(ratios) => Some((
-                fundamental_points::score_for_group(ratios, gics, as_of),
-                report,
-            )),
+        let scored = fundamental_ratios::calculate(&report.fundamentals).and_then(|ratios| {
+            fundamental_points::score_for_group(ratios, &report.fundamentals, gics, as_of)
+        });
+        match scored {
+            Ok(points) => Some((points, report)),
             Err(error) => {
                 skipped.push(SkippedFile {
                     source_file,

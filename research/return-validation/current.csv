@@ -1,0 +1,3 @@
+scoring_version,as_of,computed_at,horizon,entry,exit,status,complete_scores,companies,score_spearman,momentum20_spearman,score_quartile_pp,momentum20_quartile_pp
+v7-frozen-gics-medians,2026-12-09,2026-12-09T18:10:16.342848591+00:00,10_sessions,,,pending,20,0,,,,
+v7-frozen-gics-medians,2026-12-09,2026-12-09T18:10:16.342848591+00:00,3_months,,,pending,20,0,,,,

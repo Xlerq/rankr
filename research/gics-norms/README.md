@@ -32,9 +32,12 @@ wykorzystano dla wyniku i bilansu, w tym za 2024 r. w porównaniu w raporcie
 za 2025 r. Dla kapitału użyto kwoty przypadającej akcjonariuszom jednostki
 dominującej. Dane Allianz z zestawienia emitenta są zaokrąglone u źródła do
 mld EUR. Waluta i skala skracają się w ilorazach. Zapisano datę odczytu oraz
-adresy tabel dla każdej obserwacji. W grupach 4020 i 4030 do kalibracji wchodzi
-wyłącznie udział kapitału własnego w aktywach. W grupie 4020 KRUK i BEST
-zajmują się wierzytelnościami, a XTB prowadzi działalność maklerską.
+adresy tabel dla każdej obserwacji. Dla grup 4020 i 4030 osobno ustalono normy
+udziału kapitału w aktywach, zysku netto i wyniku operacyjnego do aktywów oraz
+przepływów operacyjnych do zysku netto. Dla PZU użyto przekształconego bilansu
+za 2022 i 2023 r. z raportu za 2024 r. W grupie 4020 KRUK i BEST zajmują się
+wierzytelnościami, a XTB prowadzi działalność maklerską. Różnice modeli
+działalności mają znaczenie zwłaszcza dla relacji przepływów do zysku.
 
 `bank_observations.csv` zawiera 27 odczytów kwartalnych z oryginalnych arkuszy
 finansowych i dokumentów kapitałowych za III kwartał 2024 r. do III kwartału
@@ -54,12 +57,13 @@ miejsc dla ilorazów i dwóch dla miar bankowych w procentach lub punktach
 procentowych. Połówka pasma to większa z `0,10 × |m|` i minimum dla wskaźnika.
 Minima podano w [opisie scoringu](../../SCORING.md).
 
-Rozstęp to największa średnia spółki pomniejszona o najmniejszą. Gdy przekracza
-osiem połówek pasma, pola mediany i połówki pasma zostają puste. Taka miara
-pozostaje bez punktacji. Rozstęp pozwala wykryć silną rozbieżność w skali danej
-miary i jest wrażliwy na wartości skrajne. Próg jest konwencją projektu
-bez dopasowania do cen lub zwrotów. Dla zobowiązań do kapitału w 3010
+Rozstęp to największa średnia spółki pomniejszona o najmniejszą. Kolumna
+`spread` opisuje zróżnicowanie spółek w próbie. Każda para miary i grupy ma
+medianę oraz połówkę pasma. Dla zobowiązań do kapitału w 3010 historyczne
 średnie wynoszą 0,98 dla Dino, 12,78 dla Eurocashu i 22,15 dla Żabki.
+Mediana to 12,7772, a połówka pasma 1,27772. W odczycie z 9 grudnia Dino
+miało relację 0,64, a Żabka 6,50. Obie wartości są poniżej dolnej granicy
+pasma, więc obie dają +1.
 
 Przeliczenie kontrolne wykonuje się ręcznie z katalogu repozytorium:
 

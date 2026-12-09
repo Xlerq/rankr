@@ -636,8 +636,36 @@ fn render_fundamental(card: &CompanyCard) -> String {
     let f = &snapshot.fundamentals;
     let unit = format!("{} × {}", f.currency, f.unit_multiplier);
     let mut body = String::new();
-    // The remaining Financials companies use the equity ratio.
-    if card.scores.row.gics_sector != "Financials" {
+    let non_financial = card.scores.row.gics_sector != "Financials";
+    if let Some([net, operating]) = &p.asset_returns {
+        body.push_str(&metric(
+            (
+                "net_return_on_assets",
+                "Zysk netto do aktywów",
+                "Zysk netto przypisany jednostce dominującej w relacji do aktywów na koniec okresu. Wynik narastający przeliczono na skalę roczną.",
+            ),
+            net.points,
+            net.value,
+            net.benchmark,
+            true,
+            &unit,
+            &[("Zysk netto", f.net_income_parent), ("Aktywa", f.assets)],
+        ));
+        body.push_str(&metric(
+            (
+                "operating_return_on_assets",
+                "Wynik operacyjny do aktywów",
+                "Wynik operacyjny w relacji do aktywów na koniec okresu. Wynik narastający przeliczono na skalę roczną.",
+            ),
+            operating.points,
+            operating.value,
+            operating.benchmark,
+            true,
+            &unit,
+            &[("Wynik operacyjny", f.operating_profit), ("Aktywa", f.assets)],
+        ));
+    }
+    if non_financial {
         body.push_str(&metric(
             (
                 "net_margin",
@@ -654,6 +682,14 @@ fn render_fundamental(card: &CompanyCard) -> String {
                 ("Przychody", f.revenue),
             ],
         ));
+        if let Some(history) = &card.historical_net_margin {
+            body.push_str(&format!(
+                r#"<p class="view-guide">Mediana marży netto z lat {}–{} wynosi {}. Bieżąca marża może się zmieniać wraz z cyklem premier.</p>"#,
+                history.first_year,
+                history.last_year,
+                card_decimal(Some(history.median), true),
+            ));
+        }
         body.push_str(&metric(
             (
                 "operating_margin",
@@ -687,7 +723,7 @@ fn render_fundamental(card: &CompanyCard) -> String {
             ("Aktywa", f.assets),
         ],
     ));
-    if card.scores.row.gics_sector != "Financials" {
+    if non_financial {
         body.push_str(&metric(
             (
                 "debt_to_equity",
@@ -705,6 +741,8 @@ fn render_fundamental(card: &CompanyCard) -> String {
                 ("Kapitał własny", f.equity_parent),
             ],
         ));
+    }
+    if non_financial || p.asset_returns.is_some() {
         body.push_str(&metric(
             (
                 "ocf_to_net_income",

@@ -9,7 +9,6 @@ use rust_decimal::Decimal;
 use serde::Deserialize;
 
 const FROZEN_ON: NaiveDate = NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
-const MAX_SPREAD_IN_HALF_WIDTHS: u32 = 8;
 type Observations = BTreeMap<(u16, &'static str), BTreeMap<String, Vec<(NaiveDate, Decimal)>>>;
 
 #[derive(Deserialize)]
@@ -52,7 +51,8 @@ fn main() -> Result<()> {
         let row = row?;
         ensure!(row.period_end < row.observed_on && row.observed_on <= FROZEN_ON);
         ensure!(seen.insert((row.group, row.code.clone(), row.period_end)));
-        let ratios = fundamental_ratios::calculate(&Fundamentals {
+        let report = Fundamentals {
+            report_period: row.period_end.year().to_string(),
             revenue: row.revenue,
             net_income_parent: row.net_income_parent,
             operating_profit: row.operating_profit,
@@ -62,21 +62,30 @@ fn main() -> Result<()> {
             short_term_liabilities: row.short_term_liabilities,
             operating_cash_flow: row.operating_cash_flow,
             ..Fundamentals::default()
-        })?;
-        let metrics = [
+        };
+        let ratios = fundamental_ratios::calculate(&report)?;
+        let common = [
+            ("equity_ratio", ratios.equity_ratio),
+            ("ocf_to_net_income", ratios.ocf_to_net_income),
+        ];
+        let companies = [
             ("net_margin", ratios.net_margin),
             ("operating_margin", ratios.operating_margin),
-            ("equity_ratio", ratios.equity_ratio),
             (
                 "debt_to_equity",
                 ratios.debt_to_equity.filter(|x| *x >= Decimal::ZERO),
             ),
-            ("ocf_to_net_income", ratios.ocf_to_net_income),
         ];
-        for (metric, value) in metrics {
-            if matches!(row.group, 4020 | 4030) && metric != "equity_ratio" {
-                continue;
-            }
+        let extra: &[_] = if matches!(row.group, 4020 | 4030) {
+            let [net, operating] = fundamental_ratios::financial_asset_returns(&report)?;
+            &[
+                ("net_return_on_assets", net),
+                ("operating_return_on_assets", operating),
+            ]
+        } else {
+            &companies
+        };
+        for &(metric, value) in common.iter().chain(extra) {
             if let Some(value) = value {
                 groups
                     .entry((row.group, metric))
@@ -151,6 +160,7 @@ fn main() -> Result<()> {
         let minimum = match metric {
             "net_margin" | "operating_margin" => Decimal::new(2, 2),
             "equity_ratio" => Decimal::new(3, 2),
+            "net_return_on_assets" | "operating_return_on_assets" => Decimal::new(25, 4),
             "debt_to_equity" | "ocf_to_net_income" | "npl" => Decimal::new(5, 1),
             "roe" => Decimal::TWO,
             "cet1_headroom" => Decimal::ONE,
@@ -158,18 +168,11 @@ fn main() -> Result<()> {
             _ => unreachable!(),
         };
         let half_width = minimum.max(median.abs() / Decimal::TEN);
-        let (median, half_width) =
-            if spread <= half_width * Decimal::from(MAX_SPREAD_IN_HALF_WIDTHS) {
-                (
-                    median.normalize().to_string(),
-                    half_width.normalize().to_string(),
-                )
-            } else {
-                (String::new(), String::new())
-            };
         println!(
-            "{group},{metric},{start},{end},{FROZEN_ON},{},{count},{median},{half_width},{}",
+            "{group},{metric},{start},{end},{FROZEN_ON},{},{count},{},{},{}",
             companies.len(),
+            median.normalize(),
+            half_width.normalize(),
             spread.round_dp(precision),
         );
     }

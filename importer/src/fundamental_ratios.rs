@@ -54,6 +54,45 @@ pub fn calculate(input: &Fundamentals) -> Result<FundamentalRatios> {
     })
 }
 
+/// Return (net income/assets, operating profit/assets) on an annual scale.
+/// The GPW snapshot reports cumulative results but assets at the period end.
+pub fn financial_asset_returns(input: &Fundamentals) -> Result<[Option<Decimal>; 2]> {
+    let mut period = input.report_period.split_whitespace();
+    let Some(label) = period.next() else {
+        return Ok([None; 2]);
+    };
+    let quarters = match (label, period.next(), period.next(), period.next()) {
+        (year, None, None, None) if year.len() == 4 && year.parse::<u16>().is_ok() => 4,
+        (label, Some("kw."), Some(year), None)
+            if year.len() == 4 && year.parse::<u16>().is_ok() =>
+        {
+            match label {
+                "I" => 1,
+                "I-II" | "I–II" => 2,
+                "I-III" | "I–III" => 3,
+                "I-IV" | "I–IV" => 4,
+                _ => return Ok([None; 2]),
+            }
+        }
+        _ => return Ok([None; 2]),
+    };
+    let assets = input.assets.filter(|assets| *assets > Decimal::ZERO);
+    let annualize = |income| -> Result<_> {
+        divide(income, assets)?
+            .map(|ratio| {
+                ratio
+                    .checked_mul(Decimal::from(4))
+                    .and_then(|annual| annual.checked_div(Decimal::from(quarters)))
+                    .context(ARITHMETIC_ERROR)
+            })
+            .transpose()
+    };
+    Ok([
+        annualize(input.net_income_parent)?,
+        annualize(input.operating_profit)?,
+    ])
+}
+
 fn divide(numerator: Option<Decimal>, denominator: Option<Decimal>) -> Result<Option<Decimal>> {
     let (Some(numerator), Some(denominator)) = (numerator, denominator) else {
         return Ok(None);

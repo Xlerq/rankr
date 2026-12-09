@@ -364,7 +364,7 @@ fn frozen_gics_medians_match_ranking_and_ignore_new_peer_reports() {
 }
 
 #[test]
-fn dispersed_gics_benchmarks_stay_unscored_instead_of_using_fixed_thresholds() {
+fn groups_with_wide_spreads_score_all_available_metrics() {
     let directory = tempfile::tempdir().unwrap();
     let mut input = report("DINOPL");
     input["fetched_at"] = json!("2026-12-08T17:00:00Z");
@@ -374,17 +374,92 @@ fn dispersed_gics_benchmarks_stay_unscored_instead_of_using_fixed_thresholds() {
     let html = ParsedHtml::parse_document(&render_company(&company));
     let points = &company.scores.fundamental.as_ref().unwrap().0;
     assert_eq!(points.net_margin_points, Some(1));
-    assert_eq!(points.equity_ratio_points, None);
-    assert_eq!(points.debt_to_equity_points, None);
-    assert_eq!(points.ocf_to_net_income_points, None);
+    assert_eq!(points.equity_ratio_points, Some(1));
+    assert_eq!(points.debt_to_equity_points, Some(1));
+    assert_eq!(points.ocf_to_net_income_points, Some(-1));
     assert_eq!(
         text(
             &html,
             "[data-metric=debt_to_equity] .fundamental-comparison dd"
         ),
-        ["0,75", ""]
+        ["0,75", "12,7772"]
+    );
+    assert_eq!(text(&html, "[data-metric=debt_to_equity] .score"), ["+1"]);
+
+    input["fundamentals"]["equity_parent"] = json!(-400);
+    write_json(directory.path(), "fundamentals.json", &input);
+    let index = ArchiveIndex::read(directory.path()).unwrap();
+    let company = scorecard::load(&index, "DINOPL", crate::gics_norms::FROZEN_ON).unwrap();
+    let html = ParsedHtml::parse_document(&render_company(&company));
+    assert_eq!(
+        text(
+            &html,
+            "[data-metric=debt_to_equity] .fundamental-comparison dd"
+        ),
+        ["-0,75", "12,7772"]
     );
     assert_eq!(text(&html, "[data-metric=debt_to_equity] .score"), [""]);
+}
+
+#[test]
+fn non_bank_financials_can_score_four_points_in_either_direction() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let date = crate::gics_norms::FROZEN_ON;
+    for code in ["PZU", "KRUK"] {
+        let mut input = report(code);
+        input["fetched_at"] = json!("2026-12-08T17:00:00Z");
+        let metrics = &mut input["fundamentals"];
+        metrics["report_period"] = json!("I-III kw. 2026");
+        metrics["assets"] = json!(1000);
+        metrics["equity_parent"] = json!(800);
+        metrics["net_income_parent"] = json!(150);
+        metrics["operating_profit"] = json!(300);
+        metrics["operating_cash_flow"] = json!(1000);
+        let path = format!("{code}/fundamentals.json");
+        write_json(root, &path, &input);
+
+        let index = ArchiveIndex::read(root).unwrap();
+        let company = scorecard::load(&index, code, date).unwrap();
+        assert_eq!(company.scores.row.fundamental_score, Some(4));
+        let html = ParsedHtml::parse_document(&render_company(&company));
+        for metric in [
+            "equity_ratio",
+            "net_return_on_assets",
+            "operating_return_on_assets",
+            "ocf_to_net_income",
+        ] {
+            assert_eq!(
+                text(&html, &format!("[data-metric={metric}] .score")),
+                ["+1"]
+            );
+            assert_eq!(
+                text(
+                    &html,
+                    &format!("[data-metric={metric}] .fundamental-comparison dt")
+                ),
+                ["Wskaźnik", "Mediana w branży"],
+            );
+        }
+        assert!(text(&html, "[data-metric=debt_to_equity] .score").is_empty());
+        assert_eq!(
+            text(
+                &html,
+                "[data-metric=net_return_on_assets] .fundamental-comparison dd"
+            )[0],
+            "20%"
+        );
+
+        let metrics = &mut input["fundamentals"];
+        metrics["equity_parent"] = json!(0);
+        metrics["net_income_parent"] = json!(1);
+        metrics["operating_profit"] = json!(0);
+        metrics["operating_cash_flow"] = json!(-10);
+        write_json(root, &path, &input);
+        let ranking = rank_directory(root, date).unwrap();
+        let row = ranking.rows.iter().find(|row| row.code == code).unwrap();
+        assert_eq!(row.fundamental_score, Some(-4));
+    }
 }
 
 #[test]
@@ -1170,7 +1245,7 @@ fn history_shows_only_recalculations_and_rankings_of_the_current_version() {
         .collect();
     assert!(points.len() > 5);
     for (date, score) in [
-        ("2026-11-20", "3"),
+        ("2026-11-20", "4"),
         ("2026-12-09", "6"),
         ("2026-12-11", "2"),
     ] {
