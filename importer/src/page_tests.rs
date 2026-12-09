@@ -246,11 +246,11 @@ fn card_exposes_report_units_amounts_ratios_and_technical_explanation() {
     let html = ParsedHtml::parse_document(&render_company(&company));
     assert_eq!(
         text(&html, "[data-metric=net_margin] dd"),
-        ["100", "1000", "10%"]
+        ["100", "1000", "10%", "Progi stałe"]
     );
     assert_eq!(
         text(&html, "[data-metric=debt_to_equity] dd"),
-        ["200", "100", "400", "0,75"]
+        ["200", "100", "400", "0,75", "Progi stałe"]
     );
     assert_eq!(
         text(&html, "[data-metric=seasonality_points] dd"),
@@ -262,7 +262,7 @@ fn card_exposes_report_units_amounts_ratios_and_technical_explanation() {
     );
     assert_eq!(
         text(&html, ".report-meta dd"),
-        ["I-II kw. 2026", "02.10.2026, 17:00"]
+        ["I-II kw. 2026", "18.09.2026, 17:00"]
     );
     assert_eq!(text(&html, ".metric-help-button").len(), 8);
     assert!(
@@ -279,6 +279,124 @@ fn card_exposes_report_units_amounts_ratios_and_technical_explanation() {
         let link = Selector::parse(&format!(".view-links a[href='{path}']")).unwrap();
         assert!(html.select(&link).next().is_some(), "{path}");
     }
+}
+
+#[test]
+fn cd_projekt_uses_same_period_gics_peers_in_ranking_and_card() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let write = |path: &str, code: &str, isin: &str, income, period, fetched_at| {
+        let mut input = report(code);
+        input["instrument"]["isin"] = json!(isin);
+        input["fundamentals"]["net_income_parent"] = json!(income);
+        input["fundamentals"]["report_period"] = json!(period);
+        input["fetched_at"] = json!(fetched_at);
+        write_json(root, path, &input);
+    };
+    let period = "I-II kw. 2026";
+    let available = "2026-09-18T17:00:00Z";
+    write(
+        "CDR/fundamentals.json",
+        "CDPROJEKT",
+        "PLOPTTC00011",
+        500,
+        period,
+        available,
+    );
+    let baseline = card(root, "CDPROJEKT");
+    assert_eq!(
+        baseline.scores.fundamental.unwrap().0.net_margin_points,
+        Some(1)
+    );
+
+    write(
+        "PLAYWAY/fundamentals.json",
+        "PLAYWAY",
+        "PLPLAYW00015",
+        400,
+        period,
+        available,
+    );
+    write(
+        "TSGAMES/fundamentals.json",
+        "TSGAMES",
+        "PLTSQGM00016",
+        640,
+        period,
+        available,
+    );
+    write(
+        "future/fundamentals.json",
+        "TSGAMES",
+        "PLTSQGM00016",
+        1,
+        period,
+        "2026-09-20T08:00:00Z",
+    );
+    write(
+        "out-of-group/fundamentals.json",
+        "DINOPL",
+        "PLDINPL00011",
+        0,
+        period,
+        available,
+    );
+    let company = card(root, "CDPROJEKT");
+    assert_eq!(
+        company
+            .scores
+            .fundamental
+            .as_ref()
+            .unwrap()
+            .0
+            .net_margin_points,
+        Some(0)
+    );
+    let html = ParsedHtml::parse_document(&render_company(&company));
+    assert_eq!(
+        text(&html, "[data-metric=net_margin] dd"),
+        ["500", "1000", "50%", "52%", "50% – 54%", "2"]
+    );
+    let ranking = rank_directory(root, as_of()).unwrap();
+    assert!(ranking.skipped.is_empty());
+    assert_eq!(ranking.rows.len(), 2);
+    let entry = ranking
+        .rows
+        .iter()
+        .find(|row| row.code == "CDPROJEKT")
+        .unwrap();
+    assert_eq!(
+        entry.fundamental_score,
+        company.scores.row.fundamental_score
+    );
+
+    write(
+        "CDR/fundamentals.json",
+        "CDPROJEKT",
+        "PLOPTTC00011",
+        550,
+        period,
+        available,
+    );
+    let company = card(root, "CDPROJEKT");
+    assert_eq!(
+        company.scores.fundamental.unwrap().0.net_margin_points,
+        Some(1)
+    );
+
+    write(
+        "TSGAMES/fundamentals.json",
+        "TSGAMES",
+        "PLTSQGM00016",
+        640,
+        "I-III kw. 2026",
+        available,
+    );
+    let company = card(root, "CDPROJEKT");
+    let points = company.scores.fundamental.unwrap().0;
+    let band = points.peer_bands[0].unwrap();
+    assert_eq!(band.count, 1);
+    assert_eq!(band.median, Decimal::new(4, 1));
 }
 
 #[test]

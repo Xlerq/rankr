@@ -343,7 +343,7 @@ TAURONPE & 55 & 5510 & Utilities \\
 
 Grupa 4010 obejmuje w tej mapie pięć banków, natomiast PZU i KRUK mają odpowiednio grupy 4030 i 4020. Wszystkie te spółki należą jednak do wspólnego sektora 40. Z kolei CDPROJEKT zapisano w grupie mediów i rozrywki sektora 50. Sam fakt tworzenia oprogramowania nie oznacza więc w tej mapie przynależności do sektora informatycznego 45.
 
-Przypisania są elementem konfiguracji projektu i są dołączane do programu podczas kompilacji. Program nie pobiera ich z MSCI ani nie wyznacza automatycznie z raportów finansowych. Starsza kolumna \texttt{sector}, z etykietami takimi jak \texttt{Banking} czy \texttt{Mining}, pozostaje odrębna od pól GICS i nie steruje punktacją. Kod sektora wybiera reguły dla spółek finansowych, a kod grupy branżowej wydziela spośród nich banki, zgodnie z opisem w podrozdziale~\ref{sec:gics-scoring}.
+Przypisania są elementem konfiguracji projektu i są dołączane do programu podczas kompilacji. Program nie pobiera ich z MSCI ani nie wyznacza automatycznie z raportów finansowych. Starsza kolumna \texttt{sector}, z etykietami takimi jak \texttt{Banking} czy \texttt{Mining}, pozostaje odrębna od pól GICS i nie steruje punktacją. Kod sektora wybiera zestaw wskaźników dla spółek finansowych. Kod grupy branżowej wyznacza spółki, których wskaźniki wyznaczają progi, zgodnie z opisem w podrozdziale~\ref{sec:gics-scoring}. Do porównania CD PROJEKT w grupie 5020 dołączono dane finansowe PlayWay i Ten Square Games. Obie spółki uczestniczą wyłącznie w wyznaczaniu progów.
 
 Tabela dokumentuje zawartość mapy, natomiast dokumentacja MSCI objaśnia strukturę standardu. Mapa nie zawiera osobnego źródła i daty potwierdzenia oficjalnego przypisania GICS każdej spółki. Nie można więc utożsamiać tej tabeli z bieżącym wykazem klasyfikacji opublikowanym przez dostawcę standardu.
 
@@ -509,11 +509,11 @@ Przykładowo odczyt KNF może zawierać pustą listę pozycji. Jest to poprawna 
 
 \section{Punkty fundamentalne}
 
-Program oblicza pięć relacji z jednego raportu i przyznaje punkty według tabeli~\ref{tab:thresholds}, w której $x$ oznacza wartość wskaźnika. Progi są przyjętą konwencją projektu. Wartości między progami, wraz z granicami, dają zero, a wynik rodziny jest sumą dostępnych punktów.
+Program oblicza do pięciu wskaźników z raportu i dla każdego ustala progi punktacji. Tabela~\ref{tab:thresholds} podaje progi stałe, stosowane przy braku danych porównawczych. Symbol $x$ oznacza wartość wskaźnika. Wartości w przedziale neutralnym, wraz z jego granicami, dają zero, a wynik rodziny jest sumą dostępnych punktów.
 
 \begin{table}[htbp]
 \centering
-\caption{Progi punktacji poza sektorem Financials}
+\caption{Stałe progi punktacji poza sektorem Financials}
 \label{tab:thresholds}
 \small
 \begin{tabularx}{\textwidth}{Xp{3cm}p{3cm}}
@@ -534,9 +534,11 @@ Marża netto mierzy część przychodów, która odpowiada wynikowi netto, a mar
 \subsection{Wpływ GICS na wybór reguł}
 \label{sec:gics-scoring}
 
-Klasyfikacja z podrozdziału~\ref{sec:gics} wyznacza jeden z trzech wariantów. Banki z grupy 4010 mają własną punktację. Dla pozostałych spółek z sektora 40 stosowany jest wskaźnik udziału kapitału w aktywach. Spółki spoza sektora 40 korzystają z pięciu wskaźników z tabeli~\ref{tab:thresholds}.
+Progi branżowe oblicza się względem mediany danego wskaźnika wśród innych spółek z tej samej grupy GICS. Mediana to środkowa wartość po uporządkowaniu danych. Przy parzystej liczbie wartości jest to średnia dwóch środkowych, a przy jednym porównaniu jest to wartość wskaźnika tej spółki. Program wybiera po jednym najnowszym raporcie dostępnym do dnia rankingu. Porównuje raporty o tym samym oznaczeniu okresu i rodzaju, na przykład dwa raporty dotyczące grup kapitałowych za pierwsze trzy kwartały tego samego roku.
 
-W wariancie dla spółek finansowych spoza grupy banków, w tym PZU i KRUK, udział kapitału własnego w aktywach powyżej $10\%$ daje $+1$, a poniżej $8\%$ daje $-1$. Przedział od $8\%$ do $10\%$ włącznie daje zero. Brak wskaźnika oznacza brak wyniku fundamentalnego.
+Dla marż przedział neutralny wynosi 2 punkty procentowe w obie strony od mediany. Przykładowo przy medianie 52\% marża 50\% daje zero, a 55\% daje $+1$. Dla udziału kapitału przedział sięga po 10 punktów procentowych poza sektorem finansowym i po 1 punkcie procentowym w tym sektorze. Dla zobowiązań do kapitału oraz przepływów do zysku stosuje się po $0{,}5$ jednostki wskaźnika. Niższe zadłużenie jest oceniane korzystniej. Ujemny stosunek zobowiązań do kapitału pomija się przy obliczaniu mediany, a spółka z takim wynikiem dostaje $-1$. Niedodatnia marża, udział kapitału lub relacja przepływów do zysku nie dostaje punktu dodatniego.
+
+Dla spółek finansowych spoza grupy banków oceniany jest wyłącznie udział kapitału własnego w aktywach. Przy braku porównywalnej spółki powyżej $10\%$ przyznawany jest $+1$, poniżej $8\%$ przyznawany jest $-1$, a pomiędzy tymi wartościami, wraz z granicami, wynik wynosi zero. Brak wskaźnika oznacza brak wyniku fundamentalnego.
 
 Ocenę banku oparto na czterech miarach kondycji. Są to rentowność kapitału własnego za ostatnie 12 miesięcy (ROE), udział kredytów niepracujących (NPL), nadwyżka kapitału podstawowego Tier I (CET1) ponad wymóg banku i kwartalna relacja kosztów do dochodów (C/I). Miary tego typu wykorzystuje się w monitorowaniu sektora bankowego \cite{ebarisk}. Przyjęto porównanie z medianą banków z tego samego kwartału, aby wspólny poziom wskaźników w sektorze nie nadawał wszystkim z góry tej samej oceny. Każda miara daje $-1$, $0$ lub $+1$, a suma od $-4$ do $+4$ wchodzi do rankingu z wagą jeden.
 
@@ -608,14 +610,14 @@ Tabela rankingu i karta spółki korzystają z tej samej funkcji obliczającej p
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=\linewidth]{screenshots/mainpage.png}
-\caption{Strona główna rankingu. Allegro i Dino Polska mają po 7 punktów. Przy remisie o kolejności wierszy decyduje kod spółki.}
+\caption{Strona główna rankingu z 9 grudnia 2026 r., według reguł sprzed wprowadzenia progów branżowych. Allegro i Dino Polska mają po 7 punktów.}
 \label{fig:app-ranking}
 \end{figure}
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=\linewidth]{screenshots/scorecard.png}
-\caption{Karta Dino Polska (DINOPL). Wynik 7 punktów składa się z 4 punktów fundamentalnych, 2 technicznych i 1 punktu za zmianę ujawnionych pozycji krótkich.}
+\caption{Karta Dino Polska (DINOPL) według reguł sprzed wprowadzenia progów branżowych. Wynik składa się z 4 punktów fundamentalnych, 2 technicznych i 1 punktu za zmianę ujawnionych pozycji krótkich.}
 \label{fig:app-company}
 \end{figure}
 
@@ -657,7 +659,7 @@ Na wykresie historii (rys.~\ref{fig:app-history}) można zobaczyć, jak zapisane
 
 Wagi rodzin są równe, ale ich zakresy są różne. Fundamenty mają od $-5$ do $+5$ poza sektorem finansowym, od $-4$ do $+4$ dla banków i od $-1$ do $+1$ dla pozostałych spółek finansowych. Wynik techniczny ma zakres od $-2$ do $+2$, a sygnał KNF od $-1$ do $+1$. Wycena pozostaje poza zakresem punktacji. Rejestr KNF pokazuje tylko ujawnione pozycje, więc pusta lista nie dowodzi braku krótkiej sprzedaży.
 
-Mediana banków przemieszcza się wraz z poziomem wskaźników w sektorze. Jeżeli wszystkie banki poprawią wskaźnik o tyle samo, ich pozycje względem mediany pozostaną takie same. Dlatego na karcie spółki podano także bezwzględne wartości wskaźników. Dla ubezpieczycieli i pozostałych usług finansowych nadal obowiązują wspólne progi udziału kapitału.
+Próg branżowy może się zmienić wraz z wynikami innych spółek lub dostępnością ich raportów. W małej grupie próg może zależeć od jednego raportu. Dlatego karta pokazuje wartość wskaźnika, medianę, przedział neutralny i liczbę porównań. Przy braku porównania pokazuje informację o zastosowaniu progu stałego. Przydatność progów branżowych do prognozowania zwrotów wymaga osobnego sprawdzenia.
 
 Program korzysta ze stałej mapy spółek. Zmiany składu indeksu ograniczają więc możliwość uogólnienia wyników na inne okresy i koszyki. Widok historii banku może odtworzyć fundament według daty dostępności raportów i zachować technikę oraz sentyment ze starszego zapisu. Część danych bankowych z drugiego kwartału 2026 r. pochodzi z porównawczych kolumn późniejszych raportów, w których mogły już wystąpić korekty. Dlatego do oceny przydatności rankingu należy wykorzystać oryginalne zapisy oznaczone wersją punktacji. Pełne odtworzenie rankingu sprzed początku archiwum wymagałoby ustalenia historycznego składu indeksu i rzeczywistej dostępności danych.
 

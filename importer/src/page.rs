@@ -619,6 +619,13 @@ fn render_fundamental(card: &CompanyCard) -> String {
     let Some((p, snapshot)) = &card.scores.fundamental else {
         return String::new();
     };
+    let [
+        net_margin_band,
+        operating_margin_band,
+        equity_band,
+        debt_band,
+        cash_flow_band,
+    ] = p.peer_bands;
     let f = &snapshot.fundamentals;
     let unit = format!("{} × {}", f.currency, f.unit_multiplier);
     let mut body = format!(
@@ -632,6 +639,10 @@ fn render_fundamental(card: &CompanyCard) -> String {
         ]
         .concat(),
     );
+    body.push_str(&format!(
+        "<p class=\"fundamental-benchmark\">Grupa GICS {}. Progi branżowe korzystają z raportów innych spółek za ten sam okres. Przy braku porównania obowiązują progi stałe.</p>",
+        card.scores.gics_group,
+    ));
     // The remaining Financials companies use the equity ratio.
     if card.scores.row.gics_sector != "Financials" {
         body.push_str(&metric(
@@ -642,6 +653,7 @@ fn render_fundamental(card: &CompanyCard) -> String {
             ),
             p.net_margin_points,
             p.ratios.net_margin,
+            net_margin_band,
             true,
             &unit,
             &[
@@ -657,6 +669,7 @@ fn render_fundamental(card: &CompanyCard) -> String {
             ),
             p.operating_margin_points,
             p.ratios.operating_margin,
+            operating_margin_band,
             true,
             &unit,
             &[
@@ -673,6 +686,7 @@ fn render_fundamental(card: &CompanyCard) -> String {
         ),
         p.equity_ratio_points,
         p.ratios.equity_ratio,
+        equity_band,
         true,
         &unit,
         &[
@@ -689,6 +703,7 @@ fn render_fundamental(card: &CompanyCard) -> String {
             ),
             p.debt_to_equity_points,
             p.ratios.debt_to_equity,
+            debt_band,
             false,
             &unit,
             &[
@@ -705,6 +720,7 @@ fn render_fundamental(card: &CompanyCard) -> String {
             ),
             p.ocf_to_net_income_points,
             p.ratios.ocf_to_net_income,
+            cash_flow_band,
             false,
             &unit,
             &[
@@ -796,6 +812,7 @@ fn metric(
     heading: (&str, &str, &str),
     points: Option<i8>,
     ratio: Option<Decimal>,
+    peer_band: Option<crate::fundamental_points::PeerBand>,
     percent: bool,
     unit: &str,
     amounts: &[(&str, Option<Decimal>)],
@@ -808,6 +825,23 @@ fn metric(
         ));
     }
     details.push_str(&datum("Wskaźnik", &card_decimal(ratio, percent)));
+    if let Some(band) = peer_band.filter(|_| ratio.is_some()) {
+        details.push_str(&datum(
+            "Mediana grupy GICS",
+            &card_decimal(Some(band.median), percent),
+        ));
+        details.push_str(&datum(
+            "Przedział neutralny",
+            &format!(
+                "{} – {}",
+                card_decimal(Some(band.low), percent),
+                card_decimal(Some(band.high), percent)
+            ),
+        ));
+        details.push_str(&datum("Spółki porównawcze", &band.count.to_string()));
+    } else if ratio.is_some() {
+        details.push_str(&datum("Punkt odniesienia", "Progi stałe"));
+    }
     card_metric(heading, points, &details)
 }
 

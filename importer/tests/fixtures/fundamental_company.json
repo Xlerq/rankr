@@ -3,7 +3,7 @@
   "instrument": {"code": "KGHM", "isin": "PLKGHM000017", "name": "KGHM"},
   "source": "gpw_notoria",
   "source_url": "https://example.invalid/fundamentals",
-  "fetched_at": "2026-10-02T17:00:00Z",
+  "fetched_at": "2026-09-18T17:00:00Z",
   "fundamentals": {
     "report_period": "I-II kw. 2026",
     "currency": "PLN",

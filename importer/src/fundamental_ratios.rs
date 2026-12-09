@@ -5,13 +5,25 @@ use rust_decimal::Decimal;
 
 use crate::model::Fundamentals;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FundamentalRatios {
     pub net_margin: Option<Decimal>,
     pub operating_margin: Option<Decimal>,
     pub equity_ratio: Option<Decimal>,
     pub debt_to_equity: Option<Decimal>,
     pub ocf_to_net_income: Option<Decimal>,
+}
+
+impl FundamentalRatios {
+    pub(crate) fn values(&self) -> [Option<Decimal>; 5] {
+        [
+            self.net_margin,
+            self.operating_margin,
+            self.equity_ratio,
+            self.debt_to_equity,
+            self.ocf_to_net_income,
+        ]
+    }
 }
 
 const ARITHMETIC_ERROR: &str = "fundamental ratio calculation exceeds Decimal precision/range";

@@ -9,12 +9,13 @@ use serde::Serialize;
 use crate::{
     archive::SkippedFile,
     company_archive::{ArchiveIndex, read_json},
+    history::FUNDAMENTAL_PEERS,
     model::ShortsSnapshot,
     scorecard, sentiment, storage,
 };
 
 /// Increment when scoring formulas, observation periods, thresholds or family weights change.
-pub const SCORING_VERSION: &str = "v3-bank-fundamentals";
+pub const SCORING_VERSION: &str = "v4-gics-peer-fundamentals";
 
 #[derive(Debug, Serialize)]
 pub struct RankingRow {
@@ -67,9 +68,13 @@ pub fn rank_directory(directory: &Path, as_of: NaiveDate) -> Result<Ranking> {
 pub(crate) fn rank_index(index: &ArchiveIndex, as_of: NaiveDate) -> Ranking {
     let mut banks = index.banks.scores(as_of);
     let mut skipped = index.skipped.clone();
+    let reports = scorecard::load_fundamentals(index, None, as_of, &mut skipped);
     let mut rows = Vec::new();
     for (code, files) in index.companies() {
         let Some(gics) = index.classifications.get(code) else {
+            if FUNDAMENTAL_PEERS.iter().any(|peer| peer.code == code) {
+                continue;
+            }
             if let Some(source_file) = files
                 .fundamentals
                 .first()
@@ -83,9 +88,15 @@ pub(crate) fn rank_index(index: &ArchiveIndex, as_of: NaiveDate) -> Ranking {
             }
             continue;
         };
-        if let Some(row) =
-            scorecard::ranking_row(files, code, gics, banks.remove(code), as_of, &mut skipped)
-        {
+        if let Some(row) = scorecard::ranking_row(
+            files,
+            &reports,
+            code,
+            gics,
+            banks.remove(code),
+            as_of,
+            &mut skipped,
+        ) {
             rows.push(row);
         }
     }

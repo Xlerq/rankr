@@ -103,7 +103,7 @@ fn older_snapshots_are_silent_but_invalid_files_are_reported() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     write_company(root, "KGHM");
-    let fetched_at: chrono::DateTime<chrono::Utc> = "2026-10-02T17:00:00Z".parse().unwrap();
+    let fetched_at: chrono::DateTime<chrono::Utc> = "2026-09-18T17:00:00Z".parse().unwrap();
     let mut older = fundamentals("KGHM");
     older["fundamentals"]["net_income_parent"] = json!(-100);
     for days in 1..=90 {

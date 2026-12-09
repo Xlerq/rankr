@@ -44,7 +44,8 @@ At startup:
 
 - GPW / Notoria fundamentals are checked once successfully per UTC day and
   company. Save a snapshot when the parsed report changes. For an unchanged
-  report, record only the check date.
+  report, record only the check date. For the CD PROJEKT benchmark, also collect
+  fundamentals for PlayWay and Ten Square Games outside the ranked WIG20 basket.
 - KNF short positions are refreshed on every launch. Archive and parse each
   register page once, then save an observation per company, including companies
   with no positions. Retry transient HTTP and network errors up to two times per page.

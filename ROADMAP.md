@@ -48,7 +48,7 @@ Reguła `v2-weekly-sentiment`: porównać ostatni zapisany odczyt bieżącego ty
 
 ## Etap 3. Scoring potencjału wzrostu
 
-- [x] Zaimplementować punkty podstawowych wskaźników `fundamental`: `net_margin`, `operating_margin`, `equity_ratio`, `debt_to_equity`, `ocf_to_net_income`, ze stałymi progami jako konwencją pracy. GICS wybiera szablon i progi. Pozostałe spółki finansowe poza bankami używają tylko `equity_ratio`. Wynik fundamentalny sumuje dostępne punkty −1/0/+1. Brak wszystkich punktów oznacza `null`.
+- [x] Zaimplementować podstawowe wskaźniki `fundamental`: `net_margin`, `operating_margin`, `equity_ratio`, `debt_to_equity`, `ocf_to_net_income`. Progi korzystają z mediany innych spółek z tej samej grupy GICS, o ile dostępny jest porównywalny raport i wskaźnik. Progi stałe obsługują brak porównań. Dla CD PROJEKT zbierane są również fundamenty PlayWay i Ten Square Games. Spółki finansowe poza bankami używają tylko `equity_ratio`. Brak wszystkich punktów oznacza `null`.
 - [x] Oceniać banki według czterech miar: ROE, NPL, nadwyżki CET1 i kosztów do dochodów, z medianą banków jako punktem odniesienia.
 - [ ] Dodać wycenę do rodziny `fundamental` po uzupełnieniu potrzebnych danych.
 - [ ] Dodać dynamikę rok do roku do rodziny `fundamental`: wzrost przychodów i zysku na podstawie porównywalnych raportów, nie sam poziom ROE.

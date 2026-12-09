@@ -27,7 +27,8 @@ Błąd jednej spółki nie zatrzymuje reszty.
 
 Po odświeżaniu startuje `http://127.0.0.1:3000/`. Wejście na stronę liczy ranking
 na dziś UTC z lokalnych danych, bez sieci. Raporty Notorii i historię cen wybiera
-według najnowszego `fetched_at`. Raporty banków mają własne daty dostępności.
+według najnowszego `fetched_at`. Dla raportów Notorii liczą się odczyty do dnia
+rankingu włącznie. Raporty banków mają własne daty dostępności.
 
 ## Technical: sezonowość + trend
 
@@ -52,6 +53,25 @@ Obliczenia używają `Decimal`. Mnożnik `unit_multiplier` opisuje jednostkę
 kwot raportu. W ilorazach wspólny mnożnik licznika i mianownika się skraca.
 Zysk netto i kapitał własny dotyczą udziałowców jednostki dominującej.
 
+Wersja `v4-gics-peer-fundamentals` wyznacza próg osobno dla każdego wskaźnika.
+Punktem odniesienia jest mediana wartości innych spółek z tej samej grupy
+branżowej GICS. Program bierze po jednym najnowszym dostępnym raporcie na
+spółkę i porównuje zgodny okres oraz typ raportu (jednostkowy lub skonsolidowany).
+Dla CD PROJEKT do grupy `5020` dodano PlayWay i Ten Square Games. Pobierane są
+dla nich fundamenty GPW / Notoria, a wiersze rankingu obejmują spółki z mapy WIG20.
+
+Przedział neutralny obejmuje medianę ±2 p.p. dla marż, ±10 p.p. dla udziału
+kapitału poza sektorem finansowym i ±1 p.p. dla udziału kapitału w tym sektorze.
+Dla zobowiązań do kapitału i przepływów do zysku szerokość po każdej stronie
+median wynosi 0,5 jednostki wskaźnika. Granice należą do przedziału neutralnego.
+Wyższa wartość daje punkt dodatni, a dla zobowiązań kierunek jest odwrotny.
+Wartość niedodatnia marży, udziału kapitału lub przepływów do zysku nie dostaje
+punktu dodatniego. Ujemne zobowiązania do kapitału dają −1 i są pomijane przy
+wyliczaniu mediany. Karta pokazuje medianę, przedział oraz liczbę porównań. Przy
+jednej spółce mediana odpowiada jej wartości, więc próg zależy od jednego raportu.
+
+Gdy dla danego wskaźnika brakuje porównania, obowiązują poniższe progi stałe.
+
 | Wskaźnik | Wzór | +1 | −1 |
 | --- | --- | --- | --- |
 | `net_margin` | zysk netto / przychody | > 0,02 | < −0,02 |
@@ -64,7 +84,8 @@ Pozostałe wartości dają **0**. Brak danych lub mianownik 0 → **null**.
 Oba składniki zobowiązań muszą być dostępne. Zysk netto ≤ 0 oznacza
 `ocf_to_net_income = null`.
 
-**Pozostałe Financials (GICS 40, poza grupą 4010):** punktowane jest tylko `equity_ratio`:
+**Pozostałe Financials (GICS 40, poza grupą 4010)** mają jeden punktowany wskaźnik,
+`equity_ratio`. Dla progu stałego obowiązuje reguła
 **powyżej 0,10 → +1, poniżej 0,08 → −1, inaczej 0**.
 Tak liczone są PZU i KRUK. Pozostałe cztery punkty są `null`.
 

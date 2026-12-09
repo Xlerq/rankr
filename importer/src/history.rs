@@ -49,12 +49,45 @@ struct SymbolMapping {
 pub(crate) struct GicsEntry {
     pub gics_sector_code: u16,
     pub gics_sector: String,
-    gics_industry_group_code: u16,
+    pub gics_industry_group_code: u16,
 }
 
 impl GicsEntry {
     pub fn is_bank(&self) -> bool {
         self.gics_industry_group_code == crate::bank_fundamentals::BANKS
+    }
+}
+
+pub(crate) struct FundamentalPeer {
+    pub code: &'static str,
+    pub isin: &'static str,
+    name: &'static str,
+    pub group: u16,
+}
+
+// Project assignments for listed game developers. These are comparison companies only.
+pub(crate) const FUNDAMENTAL_PEERS: &[FundamentalPeer] = &[
+    FundamentalPeer {
+        code: "PLAYWAY",
+        isin: "PLPLAYW00015",
+        name: "PlayWay SA",
+        group: 5020,
+    },
+    FundamentalPeer {
+        code: "TSGAMES",
+        isin: "PLTSQGM00016",
+        name: "Ten Square Games SA",
+        group: 5020,
+    },
+];
+
+impl FundamentalPeer {
+    pub fn instrument(&self) -> Instrument {
+        Instrument {
+            code: self.code.into(),
+            isin: self.isin.into(),
+            name: self.name.into(),
+        }
     }
 }
 

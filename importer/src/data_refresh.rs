@@ -9,7 +9,7 @@ use crate::{
     archive, bank_collect,
     company_archive::read_json,
     data_collect,
-    history::YahooSymbolMap,
+    history::{FUNDAMENTAL_PEERS, YahooSymbolMap},
     shorts_collect,
     source::{GpwClient, KnfClient, YahooClient},
 };
@@ -50,7 +50,15 @@ async fn refresh_market_data(directory: &Path) -> Result<()> {
         }
     };
     let instruments = symbols.instruments();
-    for instrument in &instruments {
+    let peers: Vec<_> = FUNDAMENTAL_PEERS
+        .iter()
+        .map(|peer| peer.instrument())
+        .collect();
+    for (instrument, ranked) in instruments
+        .iter()
+        .map(|instrument| (instrument, true))
+        .chain(peers.iter().map(|instrument| (instrument, false)))
+    {
         let previous = fundamentals
             .get(&instrument.code)
             .map(|(_, snapshot)| snapshot);
@@ -79,6 +87,9 @@ async fn refresh_market_data(directory: &Path) -> Result<()> {
             );
         }
 
+        if !ranked {
+            continue;
+        }
         let saved = histories.remove(&instrument.code);
         if saved
             .as_ref()

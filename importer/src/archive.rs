@@ -75,6 +75,16 @@ pub(crate) fn latest_by_company<T>(
     read: impl Fn(&Path) -> anyhow::Result<T>,
     identity: impl Fn(&T) -> (&str, DateTime<Utc>),
 ) -> BTreeMap<String, (PathBuf, T)> {
+    latest_eligible_by_company(paths, skipped, read, identity, |_| true)
+}
+
+pub(crate) fn latest_eligible_by_company<T>(
+    paths: impl IntoIterator<Item = PathBuf>,
+    skipped: &mut Vec<SkippedFile>,
+    read: impl Fn(&Path) -> anyhow::Result<T>,
+    identity: impl Fn(&T) -> (&str, DateTime<Utc>),
+    eligible: impl Fn(&T) -> bool,
+) -> BTreeMap<String, (PathBuf, T)> {
     let mut selected = BTreeMap::<String, (PathBuf, T)>::new();
     for path in paths {
         let value = match read(&path) {
@@ -87,6 +97,9 @@ pub(crate) fn latest_by_company<T>(
                 continue;
             }
         };
+        if !eligible(&value) {
+            continue;
+        }
         let (code, fetched_at) = identity(&value);
         if selected
             .get(code)
