@@ -29,6 +29,7 @@ pub(crate) struct CompanyCard {
     pub saved_scores: Vec<SavedScore>,
     pub closes: Vec<CloseCandle>,
     pub historical_net_margin: Option<HistoricalNetMargin>,
+    pub is_game_publisher: bool,
 }
 
 pub(crate) struct HistoricalNetMargin {
@@ -217,6 +218,7 @@ pub(crate) fn load(index: &ArchiveIndex, code: &str, as_of: NaiveDate) -> Option
         historical_net_margin: (gics.gics_industry_group_code == 5020)
             .then(|| historical_net_margin(code, as_of))
             .flatten(),
+        is_game_publisher: gics.is_game_publisher,
     })
 }
 

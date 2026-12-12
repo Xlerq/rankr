@@ -41,6 +41,8 @@ struct SymbolMapping {
     isin: String,
     name: String,
     yahoo_symbol: String,
+    #[serde(default)]
+    sector: String,
     gics_sector_code: Option<u16>,
     gics_sector: Option<String>,
     gics_industry_group_code: Option<u16>,
@@ -50,6 +52,7 @@ pub(crate) struct GicsEntry {
     pub gics_sector_code: u16,
     pub gics_sector: String,
     pub gics_industry_group_code: u16,
+    pub is_game_publisher: bool,
 }
 
 impl GicsEntry {
@@ -116,6 +119,7 @@ impl YahooSymbolMap {
                         gics_sector_code: entry.gics_sector_code?,
                         gics_sector: entry.gics_sector.as_ref()?.clone(),
                         gics_industry_group_code: entry.gics_industry_group_code?,
+                        is_game_publisher: entry.sector == "Gaming",
                     },
                 ))
             })

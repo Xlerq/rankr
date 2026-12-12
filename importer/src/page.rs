@@ -683,8 +683,13 @@ fn render_fundamental(card: &CompanyCard) -> String {
             ],
         ));
         if let Some(history) = &card.historical_net_margin {
+            let release_note = if card.is_game_publisher {
+                " Bieżąca marża może się zmieniać wraz z cyklem premier."
+            } else {
+                ""
+            };
             body.push_str(&format!(
-                r#"<p class="view-guide">Mediana marży netto z lat {}–{} wynosi {}. Bieżąca marża może się zmieniać wraz z cyklem premier.</p>"#,
+                r#"<p class="view-guide">Mediana marży netto spółki z lat {}–{} wynosi {}.{release_note}</p>"#,
                 history.first_year,
                 history.last_year,
                 card_decimal(Some(history.median), true),

@@ -327,6 +327,8 @@ fn frozen_gics_medians_match_ranking_and_ignore_new_peer_reports() {
         ["Wskaźnik", "Mediana w branży"]
     );
     let fundamental_panel = text(&html, ".band:first-of-type").join(" ");
+    assert!(fundamental_panel.contains("Mediana marży netto spółki z lat 2023–2025"));
+    assert!(fundamental_panel.contains("wraz z cyklem premier"));
     for label in ["Okres raportu", "Grupa GICS", "Data odczytu UTC"] {
         assert!(!fundamental_panel.contains(label));
     }
@@ -335,7 +337,7 @@ fn frozen_gics_medians_match_ranking_and_ignore_new_peer_reports() {
 
     write("calibration/PLAYWAY/fundamentals.json", "PLAYWAY", 100_000);
     write("calibration/TSGAMES/fundamentals.json", "TSGAMES", -100_000);
-    let after = load();
+    let mut after = load();
     assert_eq!(after.scores.fundamental.as_ref().unwrap().0, *points);
     let ranking = rank_directory(root, date).unwrap();
     assert!(ranking.skipped.is_empty());
@@ -344,6 +346,11 @@ fn frozen_gics_medians_match_ranking_and_ignore_new_peer_reports() {
         ranking.rows[0].fundamental_score,
         after.scores.row.fundamental_score
     );
+    after.is_game_publisher = false;
+    let html = ParsedHtml::parse_document(&render_company(&after));
+    let fundamental_panel = text(&html, ".band:first-of-type").join(" ");
+    assert!(fundamental_panel.contains("Mediana marży netto spółki z lat 2023–2025"));
+    assert!(!fundamental_panel.contains("wraz z cyklem premier"));
 
     for (income, expected, label) in [(420, 0, "0"), (350, -1, "−1")] {
         write("CDR/fundamentals.json", "CDPROJEKT", income);

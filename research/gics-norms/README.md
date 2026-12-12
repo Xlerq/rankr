@@ -4,7 +4,9 @@ Tabela `data/raw/gics_norms.csv` zawiera jedną normę dla pary grupa GICS i wsk
 
 ## Próba
 
-`observations.csv` zawiera 147 obserwacji rocznych dla 30 spółek spoza grupy
+### Obserwacje roczne
+
+[`observations.csv`](observations.csv) zawiera 147 obserwacji rocznych dla 30 spółek spoza grupy
 banków. Wykorzystano po jednym raporcie na rok obrotowy od 2021 do 2025.
 Ubezpieczyciele wchodzą za lata 2022–2025, z danymi porównawczymi 2022 według
 MSSF 17. W latach obrotowych LPP, Modivo i Pepco rzeczywista data końca roku
@@ -20,7 +22,6 @@ opisów działalności przyjętych w projekcie.
 | 2010 | Budimex, Torpol, Unibep |
 | 2550 | Allegro, LPP, Modivo, Oponeo, Pepco, Wittchen |
 | 3010 | Dino, Eurocash, Żabka |
-| 4010 | Alior, Erste PL, mBank, Pekao, PKO BP |
 | 4020 | BEST, KRUK, XTB |
 | 4030 | Allianz, PZU, Talanx |
 | 5020 | CD PROJEKT, PlayWay, Ten Square Games |
@@ -39,7 +40,10 @@ za 2022 i 2023 r. z raportu za 2024 r. W grupie 4020 KRUK i BEST zajmują się
 wierzytelnościami, a XTB prowadzi działalność maklerską. Różnice modeli
 działalności mają znaczenie zwłaszcza dla relacji przepływów do zysku.
 
-`bank_observations.csv` zawiera 27 odczytów kwartalnych z oryginalnych arkuszy
+### Obserwacje kwartalne banków
+
+Grupa 4010 obejmuje Alior, Erste PL, mBank, Pekao i PKO BP.
+[`bank_observations.csv`](bank_observations.csv) zawiera 27 odczytów kwartalnych z oryginalnych arkuszy
 finansowych i dokumentów kapitałowych za III kwartał 2024 r. do III kwartału
 2026 r. Wiersze z II i III kwartału 2026 korzystają z dołączonej tabeli bankowej.
 Wcześniejsze kwartały z pełnymi odczytami pobrano tym samym parserem ze stron
