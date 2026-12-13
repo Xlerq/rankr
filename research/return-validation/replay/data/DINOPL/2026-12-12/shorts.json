@@ -1,0 +1,19 @@
+{
+  "code": "DINOPL",
+  "isin": "PLDINPL00011",
+  "fetched_at": "2026-12-12T11:49:55.844701539Z",
+  "positions": [
+    {
+      "holder": "QUBE RESEARCH & TECHNOLOGIES LIMITED",
+      "net_short_position_percent": 0.99,
+      "position_date": "2026-11-25",
+      "modify_date": "2026-11-26"
+    },
+    {
+      "holder": "TWO SIGMA INVESTMENTS, LP",
+      "net_short_position_percent": 0.89,
+      "position_date": "2026-11-26",
+      "modify_date": "2026-11-27"
+    }
+  ]
+}

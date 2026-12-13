@@ -46,8 +46,8 @@ Każdy składnik daje −1, 0 albo +1. Liczą się tylko świece sprzed daty ran
 
 Brak choć jednego historycznego miesiąca do obliczenia sezonowości lub ostatnia
 świeca starsza niż 10 dni kalendarzowych → `technical_score = null`.
-Gdy świeca przekracza limit wieku, karta pokazuje dane objaśniające i pozostawia
-puste pola punktów sezonowości i trendu.
+Gdy świeca przekracza limit wieku, karta zachowuje dane objaśniające i pokazuje
+„Brak danych” przy punktach sezonowości i trendu.
 
 ## Fundamental: wskaźniki z jednego raportu
 
@@ -55,11 +55,12 @@ Obliczenia używają `Decimal`. Mnożnik `unit_multiplier` opisuje jednostkę
 kwot raportu. W ilorazach wspólny mnożnik licznika i mianownika się skraca.
 Zysk netto i kapitał własny dotyczą udziałowców jednostki dominującej.
 
-W wersji `v9-financials-four-metrics` punktem odniesienia jest mediana średnich
+W wersji `v11-negative-debt` punktem odniesienia jest mediana średnich
 poszczególnych spółek. Każdy emitent ma równą wagę. Tabela
 `data/raw/gics_norms.csv` zawiera zamrożone mediany, połówki pasm i rozstępy.
 Dane obejmują lata obrotowe 2021–2025 (ubezpieczenia 2022–2025) oraz
-III kw. 2024–III kw. 2026 dla banków.
+III kw. 2024–III kw. 2026 dla banków. Po korekcie danych 12 grudnia 2026 r.
+zmieniły się trzy rozstępy. Wszystkie progi pozostały zgodne z v9.
 [Źródła i kalibracja norm](research/gics-norms/README.md).
 
 Połówka pasma to większa z 10% wartości bezwzględnej mediany i minimum dla
@@ -81,9 +82,14 @@ mediana i połówka pasma.
 
 Brak danych albo mianownik równy zero daje `null`. Relacja przepływów do zysku
 wymaga dodatniego zysku. Niedodatnia wartość wskaźnika z kierunkiem „powyżej”
-może dostać najwyżej 0. Ujemna relacja zobowiązań do kapitału daje `null` i jest pomijana przy
-kalibracji. Przy komplecie danych ocena poza sektorem finansowym obejmuje
-pięć wskaźników i ma zakres od −5 do +5.
+może dostać najwyżej 0. Ujemna relacja zobowiązań do kapitału zawsze daje −1.
+Przy dodatnich zobowiązaniach ujemny iloraz wynika z ujemnego kapitału.
+Takie ilorazy nadal nie wchodzą do obliczania mediany branżowej. Przy komplecie danych ocena poza sektorem finansowym obejmuje
+pięć wskaźników i ma zakres od −5 do +5 z wyjątkiem grupy 5020.
+W tej grupie mediana zobowiązań do kapitału wynosi 0,1288, a połówka
+pasma 0,5. Dla nieujemnej wartości do 0,6288 włącznie punkt wynosi 0,
+powyżej tej granicy −1. Wspólne minimum ogranicza premiowanie małych
+różnic zadłużenia. Zakres fundamentów grupy 5020 to od −5 do +4.
 Dla obliczeń przed datą kalibracji obowiązują pierwotne progi sektorowe.
 
 ### Usługi finansowe i ubezpieczenia (GICS 4020 i 4030)
@@ -148,3 +154,29 @@ wstępny, jeśli można zsumować fundament i technikę. W historii punktów
 wyświetlane są wyłącznie wyniki końcowe. Tabela sortuje malejąco najpierw
 wyniki końcowe, potem wstępne, a na końcu pokazuje pozostałe spółki. Remis
 rozstrzyga kod spółki. Równe wagi nie wyrównują zakresów punktów rodzin.
+
+
+### Odczyt karty i historii
+
+Karta zestawia wartość wskaźnika z medianą branżową i punktami.
+Dla PEPCO na danych z 12 grudnia 2026 r. relacja zobowiązań do kapitału wynosi −35,21 i daje −1.
+Dwie marże dają po +1, udział kapitału −1, a przepływy do zysku 0.
+Suma fundamentów to 0, a wynik końcowy to 2. Brak danych do obliczeń
+pozostaje odrębny od neutralnego zera.
+
+W historii pełny kolor oznacza oryginalny wynik z danego dnia UTC, przygaszony
+oznacza wynik odtworzony. Obie serie wejściowe muszą mieć bieżącą wersję.
+Ostatni oryginalny odczyt ma pierwszeństwo, również gdy nie ma pełnego wyniku.
+[Walidacja](research/return-validation/README.md) korzysta wyłącznie z oryginałów.
+
+### Osiągalne zakresy przy pełnych danych
+
+| Grupy GICS | Fundamenty | Wynik końcowy |
+| --- | ---: | ---: |
+| 1010, 1510, 2010, 2550, 3010, 5510 | −5 … +5 | −8 … +8 |
+| 5020 | −5 … +4 | −8 … +7 |
+| 4010, 4020, 4030 | −4 … +4 | −7 … +7 |
+
+[Analiza wrażliwości](research/scoring-sensitivity/README.md) obejmuje
+skład grup, szerokość pasm, wpływ rodzin, udział kapitału oraz progi
+techniczne. Badanie wykorzystuje odczyty z 12 grudnia 2026 r.

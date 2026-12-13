@@ -272,7 +272,7 @@ mod tests {
                 reports[bank.code()].metrics[0].value_pct
             );
             for (current, baseline) in entry.metrics.iter().zip(reports[bank.code()].metrics) {
-                assert_eq!(current.reference_pct, baseline.reference_pct);
+                assert_eq!(current.benchmark, baseline.benchmark);
             }
         }
     }

@@ -1,0 +1,43 @@
+{
+  "instrument": {
+    "isin": "LU2237380790",
+    "code": "ALLEGRO",
+    "name": "Allegro.eu SA"
+  },
+  "source": "gpw_notoria",
+  "source_url": "https://www.gpw.pl/ajaxindex.php?action=GPWListaSp&code=ALLEGRO&format=html&isin=LU2237380790&lang=PL&start=showNotoria",
+  "fetched_at": "2026-12-02T06:53:35.996026301Z",
+  "fundamentals": {
+    "report_period": "I-III kw. 2026",
+    "currency": "PLN",
+    "unit_multiplier": 1000,
+    "consolidated": true,
+    "revenue": 9506800.0,
+    "sales_profit": 2397200.0,
+    "other_operating_income": 190300.0,
+    "operating_profit": 2137800.0,
+    "financial_income": 63200.0,
+    "pretax_profit": 1941800.0,
+    "net_income_parent": 1445200.0,
+    "depreciation_amortization": 842500.0,
+    "assets": 20570000.0,
+    "non_current_assets": 14867700.0,
+    "current_assets": 5702300.0,
+    "equity_parent": 10873500.0,
+    "share_capital": 10200.0,
+    "long_term_liabilities": 6229400.0,
+    "short_term_liabilities": 3467100.0,
+    "operating_cash_flow": 2223000.0,
+    "investing_cash_flow": -1044400.0,
+    "capex": -769100.0,
+    "financing_cash_flow": -1309000.0,
+    "net_cash_flow": -130400.0,
+    "ebitda": 2980300.0,
+    "reported_roe": null,
+    "reported_roa": null,
+    "reported_current_ratio": null,
+    "reported_quick_ratio": null,
+    "reported_debt_service_ratio": null,
+    "extra_fields": {}
+  }
+}

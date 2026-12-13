@@ -1,0 +1,19 @@
+{
+  "code": "KETY",
+  "isin": "PLKETY000011",
+  "fetched_at": "2026-12-12T11:49:55.844701539Z",
+  "positions": [
+    {
+      "holder": "ARROWSTREET CAPITAL, LIMITED PARTNERSHIP",
+      "net_short_position_percent": 1.11,
+      "position_date": "2026-12-10",
+      "modify_date": "2026-12-11"
+    },
+    {
+      "holder": "QUBE RESEARCH & TECHNOLOGIES LIMITED",
+      "net_short_position_percent": 0.78,
+      "position_date": "2026-12-04",
+      "modify_date": "2026-12-07"
+    }
+  ]
+}

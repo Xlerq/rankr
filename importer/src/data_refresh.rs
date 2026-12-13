@@ -31,6 +31,16 @@ async fn refresh_market_data(directory: &Path) -> Result<()> {
     let gpw = GpwClient::new()?;
     let yahoo = YahooClient::new()?;
     let knf = KnfClient::new()?;
+    refresh_instruments(directory, symbols, gpw, yahoo, knf).await
+}
+
+async fn refresh_instruments(
+    directory: &Path,
+    symbols: &YahooSymbolMap,
+    gpw: GpwClient,
+    yahoo: YahooClient,
+    knf: KnfClient,
+) -> Result<()> {
     let today = Utc::now().date_naive();
     let mut warnings = Vec::new();
     let files = archive::files(directory, &mut warnings)?;
@@ -115,4 +125,94 @@ async fn refresh_market_data(directory: &Path) -> Result<()> {
     }
     eprintln!("Refresh finished: {refreshed} refreshed, {skipped} current, {failed} failed");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        collections::HashMap,
+        sync::{Arc, Mutex},
+    };
+
+    use axum::{
+        Router,
+        extract::{Path, Query},
+        http::StatusCode,
+        routing::{get, post},
+    };
+    use tokio::net::TcpListener;
+
+    use super::*;
+    use crate::{company_archive::ArchiveIndex, page, source::local_clients};
+
+    #[tokio::test]
+    async fn failed_report_does_not_block_second_company_or_ranking_page() {
+        let symbols = YahooSymbolMap::from_csv(concat!(
+            "gpw_code,isin,name,yahoo_symbol\n",
+            "PGE,PLPGER000010,PGE,PGE.WA\n",
+            "KGHM,PLKGHM000017,KGHM,KGH.WA\n",
+        ))
+        .unwrap();
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let log = requests.clone();
+        let reports = get(
+            move |Query(params): Query<HashMap<String, String>>| async move {
+                let code = &params["code"];
+                log.lock().unwrap().push(code.clone());
+                match code.as_str() {
+                    "KGHM" => (StatusCode::OK, include_str!("../tests/fixtures/kghm.html")),
+                    _ => (StatusCode::SERVICE_UNAVAILABLE, "busy"),
+                }
+            },
+        );
+        let prices = get(|Path(symbol): Path<String>| async move {
+            include_str!("../tests/fixtures/yahoo_daily.json").replace("KGH.WA", &symbol)
+        });
+        let source = Router::new()
+            .route("/reports", reports)
+            .route("/prices/{symbol}", prices)
+            .route(
+                "/register",
+                post(|| async { include_str!("../tests/fixtures/knf_empty.json") }),
+            );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let (gpw, yahoo, knf) =
+            local_clients(&format!("http://{}", listener.local_addr().unwrap()));
+        let mock = tokio::spawn(async move { axum::serve(listener, source).await.unwrap() });
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        refresh_instruments(root, &symbols, gpw, yahoo, knf)
+            .await
+            .unwrap();
+        mock.abort();
+        assert_eq!(*requests.lock().unwrap(), ["PGE", "PGE", "PGE", "KGHM"]);
+        let errors = archive::find_files(root, "error.json", &mut vec![]).unwrap();
+        assert_eq!(errors.len(), 1);
+        assert!(errors[0].to_string_lossy().contains("_PGE_fundamentals"));
+        assert!(fs::read_to_string(&errors[0]).unwrap().contains("HTTP 503"));
+        let (index, _) = ArchiveIndex::scan(root).unwrap();
+        assert!(index.company("PGE").unwrap().fundamentals.is_empty());
+        assert_eq!(index.company("KGHM").unwrap().fundamentals.len(), 1);
+        let app = page::prepare_app(root.to_owned(), false).await.unwrap();
+        assert_eq!(
+            archive::find_files(root, "ranking.json", &mut vec![])
+                .unwrap()
+                .len(),
+            1
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/KGHM", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let reply = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap()
+            .get(url)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(reply.status(), StatusCode::OK);
+        assert!(reply.text().await.unwrap().contains("24711000"));
+        server.abort();
+    }
 }

@@ -1,7 +1,7 @@
 {
-  "scoring_version": "v9-financials-four-metrics",
-  "generated_at": "2026-12-09T19:14:10.039484+00:00",
-  "through": "2026-12-09",
+  "scoring_version": "v11-negative-debt",
+  "generated_at": "2026-12-13T21:06:35.882250+00:00",
+  "through": "2026-12-12",
   "sources": ["Local GPW / Notoria, Yahoo Finance and KNF snapshots", "https://rss.knf.gov.pl/rss_pub/rssH.html", "https://rksgpw.com/pl", "https://www.biznesradar.pl/notowania-historyczne/PZU", "https://stockanalysis.com/quote/wse/PZU/history/"],
   "rankings": [
     {
@@ -1982,7 +1982,7 @@
     },
     {
       "as_of": "2026-12-09",
-      "source_ranking_computed_at": "2026-12-09T14:02:08.820085157Z",
+      "source_ranking_computed_at": "2026-12-09T19:27:51.511185419Z",
       "rows": [
         {"code": "ALIOR", "fundamental_score": -1, "technical_score": 0, "sentiment_score": 0, "final_score": -1},
         {"code": "ALLEGRO", "fundamental_score": 3, "technical_score": 2, "sentiment_score": 1, "final_score": 6},
@@ -2001,6 +2001,58 @@
         {"code": "PGE", "fundamental_score": 2, "technical_score": 1, "sentiment_score": 0, "final_score": 3},
         {"code": "PKNORLEN", "fundamental_score": 1, "technical_score": -1, "sentiment_score": 0, "final_score": 0},
         {"code": "PKOBP", "fundamental_score": 0, "technical_score": 2, "sentiment_score": 0, "final_score": 2},
+        {"code": "PZU", "fundamental_score": 0, "technical_score": 1, "sentiment_score": 0, "final_score": 1},
+        {"code": "TAURONPE", "fundamental_score": 2, "technical_score": -1, "sentiment_score": 0, "final_score": 1},
+        {"code": "ZABKA", "fundamental_score": 2, "technical_score": 1, "sentiment_score": 0, "final_score": 3}
+      ]
+    },
+    {
+      "as_of": "2026-12-10",
+      "source_ranking_computed_at": "2026-12-10T21:08:46.883379680Z",
+      "rows": [
+        {"code": "ALIOR", "fundamental_score": -1, "technical_score": 0, "sentiment_score": 0, "final_score": -1},
+        {"code": "ALLEGRO", "fundamental_score": 3, "technical_score": 2, "sentiment_score": 1, "final_score": 6},
+        {"code": "BUDIMEX", "fundamental_score": -4, "technical_score": 1, "sentiment_score": 0, "final_score": -3},
+        {"code": "CDPROJEKT", "fundamental_score": 3, "technical_score": 1, "sentiment_score": 0, "final_score": 4},
+        {"code": "DINOPL", "fundamental_score": 1, "technical_score": 2, "sentiment_score": 1, "final_score": 4},
+        {"code": "ERSTEPL", "fundamental_score": 0, "technical_score": 2, "sentiment_score": 0, "final_score": 2},
+        {"code": "KETY", "fundamental_score": 1, "technical_score": 1, "sentiment_score": 1, "final_score": 3},
+        {"code": "KGHM", "fundamental_score": 1, "technical_score": 0, "sentiment_score": 0, "final_score": 1},
+        {"code": "KRUK", "fundamental_score": -1, "technical_score": -1, "sentiment_score": -1, "final_score": -3},
+        {"code": "LPP", "fundamental_score": 1, "technical_score": 2, "sentiment_score": 0, "final_score": 3},
+        {"code": "MBANK", "fundamental_score": 1, "technical_score": 1, "sentiment_score": 0, "final_score": 2},
+        {"code": "MODIVO", "fundamental_score": -3, "technical_score": 1, "sentiment_score": 1, "final_score": -1},
+        {"code": "PEKAO", "fundamental_score": -2, "technical_score": 0, "sentiment_score": 0, "final_score": -2},
+        {"code": "PEPCO", "fundamental_score": 0, "technical_score": 2, "sentiment_score": 0, "final_score": 2},
+        {"code": "PGE", "fundamental_score": 2, "technical_score": 1, "sentiment_score": 0, "final_score": 3},
+        {"code": "PKNORLEN", "fundamental_score": 1, "technical_score": -1, "sentiment_score": 0, "final_score": 0},
+        {"code": "PKOBP", "fundamental_score": 0, "technical_score": 2, "sentiment_score": 0, "final_score": 2},
+        {"code": "PZU", "fundamental_score": 0, "technical_score": 1, "sentiment_score": 0, "final_score": 1},
+        {"code": "TAURONPE", "fundamental_score": 2, "technical_score": -1, "sentiment_score": 0, "final_score": 1},
+        {"code": "ZABKA", "fundamental_score": 2, "technical_score": 1, "sentiment_score": 0, "final_score": 3}
+      ]
+    },
+    {
+      "as_of": "2026-12-12",
+      "source_ranking_computed_at": "2026-12-12T11:49:57.084452762Z",
+      "rows": [
+        {"code": "ALIOR", "fundamental_score": -1, "technical_score": 0, "sentiment_score": 0, "final_score": -1},
+        {"code": "ALLEGRO", "fundamental_score": 3, "technical_score": 2, "sentiment_score": 1, "final_score": 6},
+        {"code": "BUDIMEX", "fundamental_score": -4, "technical_score": 1, "sentiment_score": 0, "final_score": -3},
+        {"code": "CDPROJEKT", "fundamental_score": 3, "technical_score": 1, "sentiment_score": 0, "final_score": 4},
+        {"code": "DINOPL", "fundamental_score": 1, "technical_score": 2, "sentiment_score": 1, "final_score": 4},
+        {"code": "ERSTEPL", "fundamental_score": 0, "technical_score": 2, "sentiment_score": 0, "final_score": 2},
+        {"code": "KETY", "fundamental_score": 1, "technical_score": 0, "sentiment_score": -1, "final_score": 0},
+        {"code": "KGHM", "fundamental_score": 1, "technical_score": 0, "sentiment_score": 0, "final_score": 1},
+        {"code": "KRUK", "fundamental_score": -1, "technical_score": -1, "sentiment_score": -1, "final_score": -3},
+        {"code": "LPP", "fundamental_score": 1, "technical_score": 2, "sentiment_score": 0, "final_score": 3},
+        {"code": "MBANK", "fundamental_score": 1, "technical_score": 1, "sentiment_score": 0, "final_score": 2},
+        {"code": "MODIVO", "fundamental_score": -3, "technical_score": 1, "sentiment_score": 1, "final_score": -1},
+        {"code": "PEKAO", "fundamental_score": -2, "technical_score": 0, "sentiment_score": 0, "final_score": -2},
+        {"code": "PEPCO", "fundamental_score": 0, "technical_score": 2, "sentiment_score": 0, "final_score": 2},
+        {"code": "PGE", "fundamental_score": 2, "technical_score": 1, "sentiment_score": 0, "final_score": 3},
+        {"code": "PKNORLEN", "fundamental_score": 1, "technical_score": -1, "sentiment_score": 0, "final_score": 0},
+        {"code": "PKOBP", "fundamental_score": 0, "technical_score": 1, "sentiment_score": 0, "final_score": 1},
         {"code": "PZU", "fundamental_score": 0, "technical_score": 1, "sentiment_score": 0, "final_score": 1},
         {"code": "TAURONPE", "fundamental_score": 2, "technical_score": -1, "sentiment_score": 0, "final_score": 1},
         {"code": "ZABKA", "fundamental_score": 2, "technical_score": 1, "sentiment_score": 0, "final_score": 3}

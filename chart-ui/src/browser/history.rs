@@ -342,10 +342,10 @@ impl Chart {
                 )
             },
         );
-        let score = day
-            .score
-            .as_ref()
-            .map_or("brak", |(_, score)| score.as_str());
+        let score = day.score.as_ref().map_or_else(
+            || "brak".to_owned(),
+            |(node, score)| format!("{score} · {}", attr(node, "data-origin")),
+        );
         self.tooltip.set_text_content(Some(&format!(
             "{} · {price} · Ocena: {score}",
             self.dates[index]

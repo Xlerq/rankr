@@ -1,0 +1,43 @@
+{
+  "instrument": {
+    "isin": "PLCCC0000016",
+    "code": "MODIVO",
+    "name": "Modivo SA"
+  },
+  "source": "gpw_notoria",
+  "source_url": "https://www.gpw.pl/ajaxindex.php?action=GPWListaSp&code=MODIVO&format=html&isin=PLCCC0000016&lang=PL&start=showNotoria",
+  "fetched_at": "2026-12-02T06:53:52.680628605Z",
+  "fundamentals": {
+    "report_period": "I-IV kw. 2025",
+    "currency": "PLN",
+    "unit_multiplier": 1000,
+    "consolidated": true,
+    "revenue": 10895700.0,
+    "sales_profit": 543900.0,
+    "other_operating_income": 135400.0,
+    "operating_profit": 437200.0,
+    "financial_income": 41500.0,
+    "pretax_profit": 42900.0,
+    "net_income_parent": 21800.0,
+    "depreciation_amortization": 758600.0,
+    "assets": 11025500.0,
+    "non_current_assets": 6008900.0,
+    "current_assets": 5016600.0,
+    "equity_parent": 2155700.0,
+    "share_capital": 7700.0,
+    "long_term_liabilities": 3435500.0,
+    "short_term_liabilities": 5471200.0,
+    "operating_cash_flow": 1260000.0,
+    "investing_cash_flow": -773800.0,
+    "capex": -812500.0,
+    "financing_cash_flow": -511600.0,
+    "net_cash_flow": -25400.0,
+    "ebitda": 1195800.0,
+    "reported_roe": -0.02,
+    "reported_roa": 0.0,
+    "reported_current_ratio": 0.92,
+    "reported_quick_ratio": 0.21,
+    "reported_debt_service_ratio": 3.78,
+    "extra_fields": {}
+  }
+}

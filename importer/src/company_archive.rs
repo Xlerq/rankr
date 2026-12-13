@@ -24,6 +24,7 @@ pub(crate) const RECALCULATED_SCORES: &str = include_str!("../../data/recalculat
 pub(crate) struct SavedScore {
     pub date: NaiveDate,
     pub score: Option<i8>,
+    pub reconstructed: bool,
 }
 
 #[derive(Default)]
@@ -191,7 +192,9 @@ impl ArchiveIndex {
                 }
             };
             latest_date = latest_date.max(Some(snapshot.as_of));
-            if snapshot.scoring_version.as_deref() != Some(SCORING_VERSION) {
+            if snapshot.scoring_version.as_deref() != Some(SCORING_VERSION)
+                || snapshot.computed_at.date_naive() != snapshot.as_of
+            {
                 continue;
             }
             for row in snapshot.rows {
@@ -218,27 +221,28 @@ impl ArchiveIndex {
                     continue;
                 }
                 for row in ranking.rows {
-                    scores.insert((row.code, ranking.as_of), row.final_score);
+                    scores.insert((row.code, ranking.as_of), (row.final_score, true));
                 }
             }
             latest_date = latest_date.max(scores.keys().map(|(_, date)| *date).max());
-            for ((code, date), (_, score)) in current {
-                if date >= history.through {
-                    scores.insert((code, date), score);
-                } else {
-                    scores.entry((code, date)).or_insert(score);
-                }
-            }
-        } else {
-            scores.extend(current.into_iter().map(|(key, (_, score))| (key, score)));
         }
-        for ((code, date), score) in scores {
+        // Keep one observation per day. A same-day original, even a null, takes precedence.
+        scores.extend(
+            current
+                .into_iter()
+                .map(|(key, (_, score))| (key, (score, false))),
+        );
+        for ((code, date), (score, reconstructed)) in scores {
             if self.classifications.contains_key(&code) {
                 self.companies
                     .entry(code)
                     .or_default()
                     .scores
-                    .push(SavedScore { date, score });
+                    .push(SavedScore {
+                        date,
+                        score,
+                        reconstructed,
+                    });
             }
         }
         latest_date

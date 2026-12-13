@@ -14,12 +14,14 @@ const KNF_ENDPOINT: &str = "https://rss.knf.gov.pl/rss_pub/JSON";
 
 pub struct GpwClient {
     client: Client,
+    endpoint: String,
 }
 
 impl GpwClient {
     pub fn new() -> Result<Self, reqwest::Error> {
         Ok(Self {
             client: http::client()?,
+            endpoint: FUNDAMENTALS_ENDPOINT.into(),
         })
     }
 
@@ -28,7 +30,7 @@ impl GpwClient {
         instrument: &Instrument,
     ) -> Result<RawDocument, reqwest::Error> {
         self.fetch(Source::GpwNotoria, Some(instrument), || {
-            self.client.get(FUNDAMENTALS_ENDPOINT).query(&[
+            self.client.get(&self.endpoint).query(&[
                 ("action", "GPWListaSp"),
                 ("code", instrument.code.as_str()),
                 ("format", "html"),
@@ -50,7 +52,7 @@ impl GpwClient {
     }
 }
 
-/// Fetch the full daily series once, then only the dates after the last stored candle.
+/// Fetch the full series to include revisions of previously published candles.
 pub struct YahooClient {
     client: Client,
     endpoint: String,
@@ -85,12 +87,14 @@ impl YahooClient {
 /// The current register uses an undocumented endpoint of the public KNF website.
 pub struct KnfClient {
     client: Client,
+    endpoint: String,
 }
 
 impl KnfClient {
     pub fn new() -> Result<Self, reqwest::Error> {
         Ok(Self {
             client: http::client()?,
+            endpoint: KNF_ENDPOINT.into(),
         })
     }
 
@@ -111,10 +115,29 @@ impl KnfClient {
             "searchValue": ""
         });
         self.client
-            .post(KNF_ENDPOINT)
+            .post(&self.endpoint)
             .timeout(std::time::Duration::from_secs(10))
             .form(&[("request", request.to_string())])
     }
+}
+
+#[cfg(test)]
+pub(crate) fn local_clients(base: &str) -> (GpwClient, YahooClient, KnfClient) {
+    let client = Client::builder().no_proxy().build().unwrap();
+    (
+        GpwClient {
+            client: client.clone(),
+            endpoint: format!("{base}/reports"),
+        },
+        YahooClient {
+            client: client.clone(),
+            endpoint: format!("{base}/prices/"),
+        },
+        KnfClient {
+            client,
+            endpoint: format!("{base}/register"),
+        },
+    )
 }
 
 #[cfg(test)]
@@ -192,6 +215,7 @@ mod tests {
         ]);
         let source = GpwClient {
             client: Client::new(),
+            endpoint: url.clone(),
         };
         let raw = source
             .fetch(Source::GpwNotoria, None, || source.client.get(&url))
@@ -226,6 +250,7 @@ mod tests {
         ]);
         let source = GpwClient {
             client: Client::new(),
+            endpoint: url.clone(),
         };
         let raw = source
             .fetch(Source::GpwNotoria, None, || source.client.get(&url))

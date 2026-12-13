@@ -1,0 +1,43 @@
+{
+  "instrument": {
+    "isin": "PLPZU0000011",
+    "code": "PZU",
+    "name": "Powszechny Zaklad Ubezpieczen SA"
+  },
+  "source": "gpw_notoria",
+  "source_url": "https://www.gpw.pl/ajaxindex.php?action=GPWListaSp&code=PZU&format=html&isin=PLPZU0000011&lang=PL&start=showNotoria",
+  "fetched_at": "2026-12-02T06:53:34.811296676Z",
+  "fundamentals": {
+    "report_period": "I-III kw. 2026",
+    "currency": "PLN",
+    "unit_multiplier": 1000,
+    "consolidated": true,
+    "revenue": 50920000.0,
+    "sales_profit": 19921000.0,
+    "other_operating_income": 1414000.0,
+    "operating_profit": 13975000.0,
+    "financial_income": 128000.0,
+    "pretax_profit": 12679000.0,
+    "net_income_parent": 4452000.0,
+    "depreciation_amortization": 1190000.0,
+    "assets": 568461000.0,
+    "non_current_assets": null,
+    "current_assets": null,
+    "equity_parent": 35594000.0,
+    "share_capital": 86000.0,
+    "long_term_liabilities": null,
+    "short_term_liabilities": null,
+    "operating_cash_flow": 9251000.0,
+    "investing_cash_flow": -755000.0,
+    "capex": -1160000.0,
+    "financing_cash_flow": -93000.0,
+    "net_cash_flow": 8403000.0,
+    "ebitda": 15165000.0,
+    "reported_roe": null,
+    "reported_roa": null,
+    "reported_current_ratio": null,
+    "reported_quick_ratio": null,
+    "reported_debt_service_ratio": null,
+    "extra_fields": {}
+  }
+}

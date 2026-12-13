@@ -1,0 +1,43 @@
+{
+  "instrument": {
+    "isin": "PLTAURN00011",
+    "code": "TAURONPE",
+    "name": "Tauron Polska Energia SA"
+  },
+  "source": "gpw_notoria",
+  "source_url": "https://www.gpw.pl/ajaxindex.php?action=GPWListaSp&code=TAURONPE&format=html&isin=PLTAURN00011&lang=PL&start=showNotoria",
+  "fetched_at": "2026-12-02T06:53:46.903336102Z",
+  "fundamentals": {
+    "report_period": "I-III kw. 2026",
+    "currency": "PLN",
+    "unit_multiplier": 1000,
+    "consolidated": true,
+    "revenue": 25886000.0,
+    "sales_profit": 3314000.0,
+    "other_operating_income": 168000.0,
+    "operating_profit": 3398000.0,
+    "financial_income": 190000.0,
+    "pretax_profit": 3081000.0,
+    "net_income_parent": 2585000.0,
+    "depreciation_amortization": 2046000.0,
+    "assets": 50799000.0,
+    "non_current_assets": 44545000.0,
+    "current_assets": 6250000.0,
+    "equity_parent": 23213000.0,
+    "share_capital": 8763000.0,
+    "long_term_liabilities": 14561000.0,
+    "short_term_liabilities": 13022000.0,
+    "operating_cash_flow": 3732000.0,
+    "investing_cash_flow": -4027000.0,
+    "capex": -4214000.0,
+    "financing_cash_flow": 180000.0,
+    "net_cash_flow": -115000.0,
+    "ebitda": 5444000.0,
+    "reported_roe": null,
+    "reported_roa": null,
+    "reported_current_ratio": null,
+    "reported_quick_ratio": null,
+    "reported_debt_service_ratio": null,
+    "extra_fields": {}
+  }
+}

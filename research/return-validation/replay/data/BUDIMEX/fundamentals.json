@@ -1,0 +1,43 @@
+{
+  "instrument": {
+    "isin": "PLBUDMX00013",
+    "code": "BUDIMEX",
+    "name": "Budimex SA"
+  },
+  "source": "gpw_notoria",
+  "source_url": "https://www.gpw.pl/ajaxindex.php?action=GPWListaSp&code=BUDIMEX&format=html&isin=PLBUDMX00013&lang=PL&start=showNotoria",
+  "fetched_at": "2026-12-02T06:53:48.057971824Z",
+  "fundamentals": {
+    "report_period": "I-III kw. 2026",
+    "currency": "PLN",
+    "unit_multiplier": 1000,
+    "consolidated": true,
+    "revenue": 7057839.0,
+    "sales_profit": 539912.0,
+    "other_operating_income": 65032.0,
+    "operating_profit": 515884.0,
+    "financial_income": 73713.0,
+    "pretax_profit": 544575.0,
+    "net_income_parent": 432071.0,
+    "depreciation_amortization": 174913.0,
+    "assets": 7705438.0,
+    "non_current_assets": 2565788.0,
+    "current_assets": 5139650.0,
+    "equity_parent": 944565.0,
+    "share_capital": 145848.0,
+    "long_term_liabilities": 1284477.0,
+    "short_term_liabilities": 5423293.0,
+    "operating_cash_flow": 204482.0,
+    "investing_cash_flow": -158664.0,
+    "capex": -141395.0,
+    "financing_cash_flow": -874724.0,
+    "net_cash_flow": -828906.0,
+    "ebitda": 690797.0,
+    "reported_roe": null,
+    "reported_roa": null,
+    "reported_current_ratio": null,
+    "reported_quick_ratio": null,
+    "reported_debt_service_ratio": null,
+    "extra_fields": {}
+  }
+}

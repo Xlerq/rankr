@@ -1,0 +1,43 @@
+{
+  "instrument": {
+    "isin": "PLKRK0000010",
+    "code": "KRUK",
+    "name": "Kruk SA"
+  },
+  "source": "gpw_notoria",
+  "source_url": "https://www.gpw.pl/ajaxindex.php?action=GPWListaSp&code=KRUK&format=html&isin=PLKRK0000010&lang=PL&start=showNotoria",
+  "fetched_at": "2026-12-02T06:53:50.649267848Z",
+  "fundamentals": {
+    "report_period": "I-III kw. 2026",
+    "currency": "PLN",
+    "unit_multiplier": 1000,
+    "consolidated": true,
+    "revenue": 2057264.0,
+    "sales_profit": 940495.0,
+    "other_operating_income": 10109.0,
+    "operating_profit": 1110689.0,
+    "financial_income": 1562.0,
+    "pretax_profit": 794419.0,
+    "net_income_parent": 752869.0,
+    "depreciation_amortization": 58126.0,
+    "assets": 13791718.0,
+    "non_current_assets": 9591963.0,
+    "current_assets": 4199755.0,
+    "equity_parent": 5803113.0,
+    "share_capital": 19543.0,
+    "long_term_liabilities": 6972173.0,
+    "short_term_liabilities": 1015690.0,
+    "operating_cash_flow": 648528.0,
+    "investing_cash_flow": -100294.0,
+    "capex": -102499.0,
+    "financing_cash_flow": -495463.0,
+    "net_cash_flow": 52771.0,
+    "ebitda": 1168815.0,
+    "reported_roe": null,
+    "reported_roa": null,
+    "reported_current_ratio": null,
+    "reported_quick_ratio": null,
+    "reported_debt_service_ratio": null,
+    "extra_fields": {}
+  }
+}

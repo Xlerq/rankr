@@ -1,0 +1,25 @@
+{
+  "code": "DINOPL",
+  "isin": "PLDINPL00011",
+  "fetched_at": "2026-12-06T21:21:46.291231168Z",
+  "positions": [
+    {
+      "holder": "MILLENNIUM INTERNATIONAL MANAGEMENT LP",
+      "net_short_position_percent": 0.5,
+      "position_date": "2026-11-30",
+      "modify_date": "2026-12-01"
+    },
+    {
+      "holder": "QUBE RESEARCH & TECHNOLOGIES LIMITED",
+      "net_short_position_percent": 0.99,
+      "position_date": "2026-11-25",
+      "modify_date": "2026-11-26"
+    },
+    {
+      "holder": "TWO SIGMA INVESTMENTS, LP",
+      "net_short_position_percent": 0.89,
+      "position_date": "2026-11-26",
+      "modify_date": "2026-11-27"
+    }
+  ]
+}

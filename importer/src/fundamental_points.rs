@@ -55,13 +55,8 @@ pub(crate) fn score_for_group(
                     gics_norms::FINANCIAL_ASSET_RETURNS[index],
                 );
                 let value = values[index];
-                let points = benchmark.zip(value).map(|(benchmark, value)| {
-                    let points = benchmark.points(value);
-                    if value <= Decimal::ZERO {
-                        points.min(0)
-                    } else {
-                        points
-                    }
+                let points = benchmark.zip(value).and_then(|(band, value)| {
+                    gics_norms::FINANCIAL_ASSET_RETURNS[index].score(value, band)
                 });
                 ScoredReturn {
                     value,
@@ -109,19 +104,14 @@ fn score_with_benchmarks(
     let values = ratios.values();
     let scores = std::array::from_fn(|metric| {
         let value = values[metric]?;
-        if metric == 3 && value < Decimal::ZERO {
-            return benchmarks.is_none().then_some(-1);
+        if let Some(benchmarks) = benchmarks {
+            return gics_norms::COMPANIES[metric].score(value, benchmarks[metric]?);
         }
-        let points = match benchmarks {
-            Some(benchmarks) => benchmarks[metric]?.points(value),
-            None => {
-                let (low, high) = fixed[metric];
-                gics_norms::points(value, low, high)
-            }
-        };
+        let (low, high) = fixed[metric];
+        let points = gics_norms::points(value, low, high);
         Some(match metric {
+            3 if value < Decimal::ZERO => -1,
             3 => -points,
-            _ if benchmarks.is_some() && value <= Decimal::ZERO => points.min(0),
             _ => points,
         })
     });

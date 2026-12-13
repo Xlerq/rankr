@@ -1,0 +1,43 @@
+{
+  "instrument": {
+    "isin": "NL0015000AU7",
+    "code": "PEPCO",
+    "name": "Pepco Group NV"
+  },
+  "source": "gpw_notoria",
+  "source_url": "https://www.gpw.pl/ajaxindex.php?action=GPWListaSp&code=PEPCO&format=html&isin=NL0015000AU7&lang=PL&start=showNotoria",
+  "fetched_at": "2026-12-10T14:40:38.217372125Z",
+  "fundamentals": {
+    "report_period": "I-IV kw. 2025",
+    "currency": "EUR",
+    "unit_multiplier": 1000,
+    "consolidated": true,
+    "revenue": 4558100.0,
+    "sales_profit": 607000.0,
+    "other_operating_income": null,
+    "operating_profit": 590600.0,
+    "financial_income": 24700.0,
+    "pretax_profit": 487300.0,
+    "net_income_parent": 295900.0,
+    "depreciation_amortization": 361200.0,
+    "assets": 3390400.0,
+    "non_current_assets": 2282100.0,
+    "current_assets": 1108300.0,
+    "equity_parent": -99100.0,
+    "share_capital": 5800.0,
+    "long_term_liabilities": 2193800.0,
+    "short_term_liabilities": 1295700.0,
+    "operating_cash_flow": 894900.0,
+    "investing_cash_flow": -143600.0,
+    "capex": -147800.0,
+    "financing_cash_flow": -964700.0,
+    "net_cash_flow": -213400.0,
+    "ebitda": 951800.0,
+    "reported_roe": null,
+    "reported_roa": 0.09,
+    "reported_current_ratio": 0.86,
+    "reported_quick_ratio": 0.28,
+    "reported_debt_service_ratio": 7.56,
+    "extra_fields": {}
+  }
+}

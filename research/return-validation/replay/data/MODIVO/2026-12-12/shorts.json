@@ -1,0 +1,37 @@
+{
+  "code": "MODIVO",
+  "isin": "PLCCC0000016",
+  "fetched_at": "2026-12-12T11:49:55.844701539Z",
+  "positions": [
+    {
+      "holder": "Eleva Capital SAS",
+      "net_short_position_percent": 1.16,
+      "position_date": "2026-04-21",
+      "modify_date": "2026-04-28"
+    },
+    {
+      "holder": "KINTBURY CAPITAL LLP",
+      "net_short_position_percent": 2.1,
+      "position_date": "2026-12-01",
+      "modify_date": "2026-12-02"
+    },
+    {
+      "holder": "MILLENNIUM INTERNATIONAL MANAGEMENT LP",
+      "net_short_position_percent": 0.6,
+      "position_date": "2026-12-09",
+      "modify_date": "2026-12-10"
+    },
+    {
+      "holder": "QUBE RESEARCH & TECHNOLOGIES LIMITED",
+      "net_short_position_percent": 0.88,
+      "position_date": "2026-12-09",
+      "modify_date": "2026-12-10"
+    },
+    {
+      "holder": "WORLDQUANT, LLC",
+      "net_short_position_percent": 0.62,
+      "position_date": "2026-12-09",
+      "modify_date": "2026-12-10"
+    }
+  ]
+}

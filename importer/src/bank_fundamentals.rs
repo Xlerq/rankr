@@ -93,7 +93,7 @@ impl BankReport {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct BankMetric {
     pub value_pct: Decimal,
-    pub reference_pct: Option<Decimal>,
+    pub benchmark: Option<gics_norms::Benchmark>,
     pub points: Option<i8>,
 }
 
@@ -228,7 +228,7 @@ impl BankReports {
             .is_some_and(|row| row.report.published <= today)
     }
 
-    /// Use the newest common quarter available before the UTC ranking day.
+    /// Use each bank's latest eligible quarter for frozen norms and a common quarter for legacy scores.
     /// The CSV records publication dates, so the effective date is the next day.
     pub fn scores(&self, as_of: NaiveDate) -> BTreeMap<String, BankPoints> {
         if as_of >= gics_norms::FROZEN_ON {
@@ -304,38 +304,29 @@ fn legacy_benchmarks(medians: [Decimal; 4]) -> [Option<gics_norms::Benchmark>; 4
 }
 
 fn score(values: [Decimal; 4], benchmarks: [Option<gics_norms::Benchmark>; 4]) -> [BankMetric; 4] {
-    let mut metrics = std::array::from_fn(|index| {
+    std::array::from_fn(|index| {
         let value = values[index];
         let benchmark = benchmarks[index];
         BankMetric {
             value_pct: value,
-            reference_pct: benchmark.map(|benchmark| benchmark.median),
-            points: benchmark.map(|benchmark| {
-                let points = benchmark.points(value);
-                if matches!(index, 1 | 3) {
-                    -points
-                } else {
-                    points
-                }
-            }),
+            benchmark,
+            points: benchmark.and_then(|band| gics_norms::BANKS[index].score(value, band)),
         }
-    });
-    let cet1 = &mut metrics[2];
-    cet1.points = cet1.points.map(|points| {
-        if cet1.value_pct < Decimal::ONE {
-            -1
-        } else if cet1.value_pct < Decimal::from(3) {
-            points.min(0)
-        } else {
-            points
-        }
-    });
-    metrics
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frozen_bands_allow_both_bank_extremes() {
+        let bands = gics_norms::BANKS.map(|metric| gics_norms::benchmark(BANKS, metric));
+        for (values, expected) in [([5, 9, 0, 60], -1), ([25, 1, 10, 25], 1)] {
+            let scored = score(values.map(Decimal::from), bands);
+            assert_eq!(scored.map(|m| m.points), [Some(expected); 4]);
+        }
+    }
 
     #[test]
     fn bands_are_inclusive_and_low_cet1_headroom_cannot_earn_positive_points() {

@@ -1,0 +1,167 @@
+{
+  "computed_at": "2026-12-09T12:22:21.027182743Z",
+  "as_of": "2026-12-09",
+  "scoring_version": "v3-bank-fundamentals",
+  "rows": [
+    {
+      "code": "ALLEGRO",
+      "gics_sector": "Consumer Discretionary",
+      "fundamental_score": 4,
+      "technical_score": 2,
+      "sentiment_score": 1,
+      "final_score": 7
+    },
+    {
+      "code": "DINOPL",
+      "gics_sector": "Consumer Staples",
+      "fundamental_score": 4,
+      "technical_score": 2,
+      "sentiment_score": 1,
+      "final_score": 7
+    },
+    {
+      "code": "CDPROJEKT",
+      "gics_sector": "Communication Services",
+      "fundamental_score": 5,
+      "technical_score": 1,
+      "sentiment_score": 0,
+      "final_score": 6
+    },
+    {
+      "code": "KETY",
+      "gics_sector": "Materials",
+      "fundamental_score": 3,
+      "technical_score": 1,
+      "sentiment_score": 1,
+      "final_score": 5
+    },
+    {
+      "code": "PGE",
+      "gics_sector": "Utilities",
+      "fundamental_score": 3,
+      "technical_score": 1,
+      "sentiment_score": 0,
+      "final_score": 4
+    },
+    {
+      "code": "ERSTEPL",
+      "gics_sector": "Financials",
+      "fundamental_score": 1,
+      "technical_score": 2,
+      "sentiment_score": 0,
+      "final_score": 3
+    },
+    {
+      "code": "KGHM",
+      "gics_sector": "Materials",
+      "fundamental_score": 3,
+      "technical_score": 0,
+      "sentiment_score": 0,
+      "final_score": 3
+    },
+    {
+      "code": "LPP",
+      "gics_sector": "Consumer Discretionary",
+      "fundamental_score": 1,
+      "technical_score": 2,
+      "sentiment_score": 0,
+      "final_score": 3
+    },
+    {
+      "code": "PEPCO",
+      "gics_sector": "Consumer Discretionary",
+      "fundamental_score": 1,
+      "technical_score": 2,
+      "sentiment_score": 0,
+      "final_score": 3
+    },
+    {
+      "code": "PKOBP",
+      "gics_sector": "Financials",
+      "fundamental_score": 1,
+      "technical_score": 2,
+      "sentiment_score": 0,
+      "final_score": 3
+    },
+    {
+      "code": "MODIVO",
+      "gics_sector": "Consumer Discretionary",
+      "fundamental_score": 0,
+      "technical_score": 1,
+      "sentiment_score": 1,
+      "final_score": 2
+    },
+    {
+      "code": "PKNORLEN",
+      "gics_sector": "Energy",
+      "fundamental_score": 3,
+      "technical_score": -1,
+      "sentiment_score": 0,
+      "final_score": 2
+    },
+    {
+      "code": "TAURONPE",
+      "gics_sector": "Utilities",
+      "fundamental_score": 3,
+      "technical_score": -1,
+      "sentiment_score": 0,
+      "final_score": 2
+    },
+    {
+      "code": "ZABKA",
+      "gics_sector": "Consumer Staples",
+      "fundamental_score": 1,
+      "technical_score": 1,
+      "sentiment_score": 0,
+      "final_score": 2
+    },
+    {
+      "code": "BUDIMEX",
+      "gics_sector": "Industrials",
+      "fundamental_score": 0,
+      "technical_score": 1,
+      "sentiment_score": 0,
+      "final_score": 1
+    },
+    {
+      "code": "MBANK",
+      "gics_sector": "Financials",
+      "fundamental_score": 0,
+      "technical_score": 1,
+      "sentiment_score": 0,
+      "final_score": 1
+    },
+    {
+      "code": "KRUK",
+      "gics_sector": "Financials",
+      "fundamental_score": 1,
+      "technical_score": -1,
+      "sentiment_score": 0,
+      "final_score": 0
+    },
+    {
+      "code": "PZU",
+      "gics_sector": "Financials",
+      "fundamental_score": -1,
+      "technical_score": 1,
+      "sentiment_score": 0,
+      "final_score": 0
+    },
+    {
+      "code": "PEKAO",
+      "gics_sector": "Financials",
+      "fundamental_score": -1,
+      "technical_score": 0,
+      "sentiment_score": 0,
+      "final_score": -1
+    },
+    {
+      "code": "ALIOR",
+      "gics_sector": "Financials",
+      "fundamental_score": -2,
+      "technical_score": 0,
+      "sentiment_score": 0,
+      "final_score": -2
+    }
+  ]
+}

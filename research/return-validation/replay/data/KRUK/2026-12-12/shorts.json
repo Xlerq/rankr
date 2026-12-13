@@ -1,0 +1,25 @@
+{
+  "code": "KRUK",
+  "isin": "PLKRK0000010",
+  "fetched_at": "2026-12-12T11:49:55.844701539Z",
+  "positions": [
+    {
+      "holder": "NUMERIC INVESTORS LLC",
+      "net_short_position_percent": 1.14,
+      "position_date": "2026-12-09",
+      "modify_date": "2026-12-10"
+    },
+    {
+      "holder": "QUBE RESEARCH & TECHNOLOGIES LIMITED",
+      "net_short_position_percent": 0.91,
+      "position_date": "2026-12-08",
+      "modify_date": "2026-12-09"
+    },
+    {
+      "holder": "TWO SIGMA INVESTMENTS, LP",
+      "net_short_position_percent": 0.8,
+      "position_date": "2026-12-09",
+      "modify_date": "2026-12-10"
+    }
+  ]
+}

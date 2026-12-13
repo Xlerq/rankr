@@ -1,0 +1,43 @@
+{
+  "instrument": {
+    "isin": "PLPGER000010",
+    "code": "PGE",
+    "name": "PGE Polska Grupa Energetyczna SA"
+  },
+  "source": "gpw_notoria",
+  "source_url": "https://www.gpw.pl/ajaxindex.php?action=GPWListaSp&code=PGE&format=html&isin=PLPGER000010&lang=PL&start=showNotoria",
+  "fetched_at": "2026-12-02T06:53:49.484992190Z",
+  "fundamentals": {
+    "report_period": "I-III kw. 2026",
+    "currency": "PLN",
+    "unit_multiplier": 1000,
+    "consolidated": true,
+    "revenue": 48567000.0,
+    "sales_profit": 7093000.0,
+    "other_operating_income": 2658000.0,
+    "operating_profit": 9151000.0,
+    "financial_income": 517000.0,
+    "pretax_profit": 8145000.0,
+    "net_income_parent": 6957000.0,
+    "depreciation_amortization": 3657000.0,
+    "assets": 115099000.0,
+    "non_current_assets": 82552000.0,
+    "current_assets": 32547000.0,
+    "equity_parent": 51792000.0,
+    "share_capital": 19184000.0,
+    "long_term_liabilities": 33393000.0,
+    "short_term_liabilities": 28688000.0,
+    "operating_cash_flow": 14916000.0,
+    "investing_cash_flow": -8672000.0,
+    "capex": -8270000.0,
+    "financing_cash_flow": 2761000.0,
+    "net_cash_flow": 9005000.0,
+    "ebitda": 12808000.0,
+    "reported_roe": null,
+    "reported_roa": null,
+    "reported_current_ratio": null,
+    "reported_quick_ratio": null,
+    "reported_debt_service_ratio": null,
+    "extra_fields": {}
+  }
+}

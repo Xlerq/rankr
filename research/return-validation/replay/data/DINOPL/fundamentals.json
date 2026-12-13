@@ -1,0 +1,43 @@
+{
+  "instrument": {
+    "isin": "PLDINPL00011",
+    "code": "DINOPL",
+    "name": "Dino Polska SA"
+  },
+  "source": "gpw_notoria",
+  "source_url": "https://www.gpw.pl/ajaxindex.php?action=GPWListaSp&code=DINOPL&format=html&isin=PLDINPL00011&lang=PL&start=showNotoria",
+  "fetched_at": "2026-12-02T06:53:42.564882967Z",
+  "fundamentals": {
+    "report_period": "I-III kw. 2026",
+    "currency": "PLN",
+    "unit_multiplier": 1000,
+    "consolidated": true,
+    "revenue": 27679127.0,
+    "sales_profit": 1539854.0,
+    "other_operating_income": 23055.0,
+    "operating_profit": 1550359.0,
+    "financial_income": 4155.0,
+    "pretax_profit": 1474443.0,
+    "net_income_parent": 1199009.0,
+    "depreciation_amortization": 465154.0,
+    "assets": 16175929.0,
+    "non_current_assets": 11574804.0,
+    "current_assets": 4601125.0,
+    "equity_parent": 9852364.0,
+    "share_capital": 9804.0,
+    "long_term_liabilities": 610378.0,
+    "short_term_liabilities": 5695043.0,
+    "operating_cash_flow": 1707005.0,
+    "investing_cash_flow": -1842205.0,
+    "capex": -1848182.0,
+    "financing_cash_flow": -43376.0,
+    "net_cash_flow": -178576.0,
+    "ebitda": 2015513.0,
+    "reported_roe": null,
+    "reported_roa": null,
+    "reported_current_ratio": null,
+    "reported_quick_ratio": null,
+    "reported_debt_service_ratio": null,
+    "extra_fields": {}
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "instrument": {
+    "isin": "PLOPTTC00011",
+    "code": "CDPROJEKT",
+    "name": "CD Projekt SA"
+  },
+  "source": "gpw_notoria",
+  "source_url": "https://www.gpw.pl/ajaxindex.php?action=GPWListaSp&code=CDPROJEKT&format=html&isin=PLOPTTC00011&lang=PL&start=showNotoria",
+  "fetched_at": "2026-12-02T06:53:39.699192794Z",
+  "fundamentals": {
+    "report_period": "I-III kw. 2026",
+    "currency": "PLN",
+    "unit_multiplier": 1000,
+    "consolidated": true,
+    "revenue": 643483.0,
+    "sales_profit": 330665.0,
+    "other_operating_income": 22776.0,
+    "operating_profit": 345456.0,
+    "financial_income": 39760.0,
+    "pretax_profit": 388909.0,
+    "net_income_parent": 357660.0,
+    "depreciation_amortization": 39485.0,
+    "assets": 3953371.0,
+    "non_current_assets": 2706398.0,
+    "current_assets": 1246973.0,
+    "equity_parent": 3687974.0,
+    "share_capital": 99911.0,
+    "long_term_liabilities": 42611.0,
+    "short_term_liabilities": 222786.0,
+    "operating_cash_flow": 494824.0,
+    "investing_cash_flow": -556197.0,
+    "capex": -58417.0,
+    "financing_cash_flow": -5690.0,
+    "net_cash_flow": -67063.0,
+    "ebitda": 384941.0,
+    "reported_roe": null,
+    "reported_roa": null,
+    "reported_current_ratio": null,
+    "reported_quick_ratio": null,
+    "reported_debt_service_ratio": null,
+    "extra_fields": {}
+  }
+}

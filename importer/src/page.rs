@@ -74,7 +74,7 @@ async fn chart_ui_wasm() -> impl IntoResponse {
     )
 }
 
-pub async fn serve(directory: PathBuf, offline: bool) -> std::io::Result<()> {
+pub(crate) async fn prepare_app(directory: PathBuf, offline: bool) -> std::io::Result<Router> {
     let (archives, latest_date) = tokio::task::spawn_blocking(move || {
         let (mut archives, mut rankings) = ArchiveIndex::scan(&directory)?;
         if !offline {
@@ -99,7 +99,11 @@ pub async fn serve(directory: PathBuf, offline: bool) -> std::io::Result<()> {
     } else {
         None
     };
-    let app = router(archives, archive_date);
+    Ok(router(archives, archive_date))
+}
+
+pub async fn serve(directory: PathBuf, offline: bool) -> std::io::Result<()> {
+    let app = prepare_app(directory, offline).await?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:3000").await?;
     eprintln!("rankr: http://127.0.0.1:3000/");
     axum::serve(listener, app).await?;
@@ -387,7 +391,7 @@ fn render_chart(card: &CompanyCard, codes: &[String]) -> String {
     body.push_str(&global_links("/historia", Some(&card.scores.row.code)));
     body.push_str(&company_selector("/historia", &card.scores.row.code, codes));
     body.push_str("<p class=\"view-guide\">Domyślnie widzisz trzy ostatnie miesiące dostępnych danych. Kursor pokazuje cenę i datę sesji. Przeciągnij wykres, aby go przesunąć. Ctrl + kółko myszy zmienia powiększenie.</p>");
-    body.push_str("<p class=\"view-guide\">Wyniki są liczone według obecnych zasad. Starsze punkty odtworzono z dostępnych danych. Słupek pojawia się, gdy dostępne są wszystkie składowe.</p>");
+    body.push_str("<p class=\"view-guide\">Wyniki są liczone według obecnych zasad. Pełny kolor oznacza wynik oryginalny z dnia oceny, przygaszony kolor oznacza wynik odtworzony. Kreska oznacza zero. Brak znaku oznacza brak pełnego wyniku.</p>");
     body.push_str(&crate::charts::render(
         &card.candles,
         &card.currency,
@@ -589,7 +593,7 @@ fn fundamental_metric_points(points: Option<i8>) -> String {
         Some(1) => ("positive", "+1"),
         Some(0) => ("neutral", "0"),
         Some(-1) => ("negative", "−1"),
-        _ => return score(points, false),
+        _ => return score(points, true),
     };
     format!("<span class=\"score {class}\">{label}</span>")
 }
@@ -635,8 +639,8 @@ fn render_fundamental(card: &CompanyCard) -> String {
     ] = p.benchmarks.unwrap_or([None; 5]);
     let f = &snapshot.fundamentals;
     let unit = format!("{} × {}", f.currency, f.unit_multiplier);
-    let mut body = String::new();
     let non_financial = card.scores.row.gics_sector != "Financials";
+    let mut body = String::new();
     if let Some([net, operating]) = &p.asset_returns {
         body.push_str(&metric(
             (
@@ -733,7 +737,7 @@ fn render_fundamental(card: &CompanyCard) -> String {
             (
                 "debt_to_equity",
                 "Dług",
-                "Pokazuje, ile złotych zobowiązań długoterminowych i krótkoterminowych przypada na 1 zł kapitału własnego.",
+                "Suma zobowiązań długo- i krótkoterminowych podzielona przez kapitał własny. Ujemny wynik daje −1 pkt.",
             ),
             p.debt_to_equity_points,
             p.ratios.debt_to_equity,
@@ -810,7 +814,13 @@ fn render_bank_fundamental(bank: &crate::bank_fundamentals::BankPoints) -> Strin
         };
         let comparison = [
             datum("Wskaźnik", &value(metric.value_pct)),
-            datum(label, &metric.reference_pct.map(value).unwrap_or_default()),
+            datum(
+                label,
+                &metric
+                    .benchmark
+                    .map(|b| value(b.median))
+                    .unwrap_or_default(),
+            ),
         ]
         .concat();
         let amounts = match index {
@@ -889,7 +899,7 @@ fn render_technical(card: &CompanyCard) -> String {
         ),
         score(t.seasonality_points.filter(|_| !t.stale), true),
         &format!(
-            "<dl>{}</dl>",
+            r#"<dl>{}</dl>"#,
             [
                 datum("Średni zwrot R", &card_decimal(e.r, true)),
                 datum("Liczba lat", &e.years.to_string()),
@@ -904,7 +914,7 @@ fn render_technical(card: &CompanyCard) -> String {
             "SMA200 to średnia cen zamknięcia z ostatnich 200 sesji. Odchylenie pokazuje, jak daleko od tej średniej leży ostatnia cena zamknięcia.",
         ),
         score((!t.stale).then_some(t.trend_points), true),
-        &format!("<dl>{}</dl>", [
+        &format!(r#"<dl>{}</dl>"#, [
             datum("Ostatnie zamknięcie", &card_decimal(e.close, false)),
             datum("Data ostatniej sesji", &e.last_session.map(|date| date.format("%d.%m.%Y").to_string()).unwrap_or_default()),
             datum("SMA200", &card_decimal(e.sma200, false)),
@@ -979,6 +989,9 @@ fn format_decimal(value: Option<Decimal>, percent: bool, places: u32) -> String 
 
 fn score(value: Option<i8>, with_arrow: bool) -> String {
     let Some(value) = value else {
+        if with_arrow {
+            return r#"<span class="score unavailable">Brak danych</span>"#.into();
+        }
         return "<span class=\"score\" aria-label=\"brak danych\"></span>".into();
     };
     let (class, arrow) = match value.cmp(&0) {
@@ -986,14 +999,12 @@ fn score(value: Option<i8>, with_arrow: bool) -> String {
         std::cmp::Ordering::Less => ("negative", "↓"),
         std::cmp::Ordering::Equal => ("neutral", "—"),
     };
-    let arrow = if with_arrow {
+    let arrow = if with_arrow && value != 0 {
         format!("<span class=\"arrow\" aria-hidden=\"true\">{arrow}</span>")
     } else {
         String::new()
     };
-    let number = if value == 0 && with_arrow {
-        String::new()
-    } else if value < 0 {
+    let number = if value < 0 {
         format!("−{}", -i16::from(value))
     } else {
         value.to_string()

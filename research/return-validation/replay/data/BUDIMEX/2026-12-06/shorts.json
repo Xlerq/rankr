@@ -1,0 +1,13 @@
+{
+  "code": "BUDIMEX",
+  "isin": "PLBUDMX00013",
+  "fetched_at": "2026-12-06T21:21:46.291231168Z",
+  "positions": [
+    {
+      "holder": "Parvus Asset Management Jersey Limited",
+      "net_short_position_percent": 0.71,
+      "position_date": "2025-09-02",
+      "modify_date": "2025-09-03"
+    }
+  ]
+}

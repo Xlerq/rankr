@@ -105,8 +105,8 @@ fn null_on_card_never_becomes_zero_an_arrow_or_a_state_color() {
     let scores: Vec<_> = html.select(&Selector::parse(".score").unwrap()).collect();
     assert_eq!(scores.len(), 9); // final, three families, five fundamental metrics
     for score in scores {
-        assert_eq!(score.text().collect::<String>(), "");
-        assert_eq!(score.value().attr("class"), Some("score"));
+        assert_eq!(score.text().collect::<String>(), "Brak danych");
+        assert_eq!(score.value().attr("class"), Some("score unavailable"));
         assert!(
             score
                 .select(&Selector::parse(".arrow").unwrap())
@@ -184,6 +184,7 @@ fn bank_card_and_ranking_use_the_same_four_indicators() {
         text(&html, "[data-metric=roe_ttm] .fundamental-comparison dd"),
         ["16,68%", "19,54%"]
     );
+    assert!(text(&html, ".report-summary, .metric-rule").is_empty());
     assert_eq!(text(&html, "[data-metric=roe_ttm] .score"), ["−1"]);
     assert_eq!(
         text(&html, "[data-metric=roe_ttm] .fundamental-comparison dt"),
@@ -328,6 +329,7 @@ fn frozen_gics_medians_match_ranking_and_ignore_new_peer_reports() {
     );
     let fundamental_panel = text(&html, ".band:first-of-type").join(" ");
     assert!(fundamental_panel.contains("Mediana marży netto spółki z lat 2023–2025"));
+    assert!(fundamental_panel.contains("55,49%"));
     assert!(fundamental_panel.contains("wraz z cyklem premier"));
     for label in ["Okres raportu", "Grupa GICS", "Data odczytu UTC"] {
         assert!(!fundamental_panel.contains(label));
@@ -405,7 +407,7 @@ fn groups_with_wide_spreads_score_all_available_metrics() {
         ),
         ["-0,75", "12,7772"]
     );
-    assert_eq!(text(&html, "[data-metric=debt_to_equity] .score"), [""]);
+    assert_eq!(text(&html, "[data-metric=debt_to_equity] .score"), ["−1"]);
 }
 
 #[test]
@@ -524,7 +526,7 @@ fn empty_register_yields_a_real_zero() {
     assert_eq!(text(&html, ".short-totals dd")[0], "0%");
     assert_eq!(
         text(&html, ".band:last-of-type .band-heading .score"),
-        ["—"]
+        ["0"]
     );
 }
 
@@ -697,11 +699,11 @@ fn score_bars_use_saved_company_values_only_preserving_null_zero_and_date_gaps()
     let html = ParsedHtml::parse_document(&history_page(&company));
     assert_eq!(
         text(&html, ".score-chart .score-bar title"),
-        ["2026-09-10: 3", "2026-09-13: -2"]
+        ["2026-09-10: 3 · oryginalny", "2026-09-13: -2 · oryginalny"]
     );
     assert_eq!(
         text(&html, ".score-chart .score-zero title"),
-        ["2026-09-16: 0"]
+        ["2026-09-16: 0 · oryginalny"]
     );
     let marks: Vec<_> = html
         .select(&Selector::parse(".score-chart [data-score]").unwrap())
@@ -821,7 +823,10 @@ fn archived_placeholders_do_not_keep_an_old_price_fresh() {
     assert_eq!(company.scores.row.technical_score, None);
     let html = ParsedHtml::parse_document(&render_company(&company));
     for metric in ["seasonality_points", "trend_points"] {
-        assert_eq!(text(&html, &format!("[data-metric={metric}] .score")), [""]);
+        assert_eq!(
+            text(&html, &format!("[data-metric={metric}] .score")),
+            ["Brak danych"]
+        );
     }
     assert!(
         text(&html, ".missing")
@@ -944,7 +949,7 @@ fn missing_prices_show_an_explanation_while_saved_scores_remain_visible() {
     assert!(text(&html, ".candle").is_empty());
     assert_eq!(
         text(&html, ".price-score-chart .score-bar title"),
-        ["2026-09-18: 2"]
+        ["2026-09-18: 2 · oryginalny"]
     );
     assert_eq!(
         text(&html, ".chart-panel .missing"),
@@ -1280,12 +1285,12 @@ fn history_shows_only_recalculations_and_rankings_of_the_current_version() {
         );
     };
     saved("2026-11-20", "v2-weekly-sentiment", 5);
-    saved("2026-12-09", crate::ranking::SCORING_VERSION, 6);
-    saved("2026-12-10", "v5-frozen-gics-norms", 7);
-    saved("2026-12-11", crate::ranking::SCORING_VERSION, 2);
+    saved("2026-12-10", "v9-financials-four-metrics", 7);
+    saved("2026-12-11", "v9-financials-four-metrics", 7);
+    saved("2026-12-12", crate::ranking::SCORING_VERSION, 2);
     let (mut archive, rankings) = ArchiveIndex::scan(root).unwrap();
     archive.load_scores(rankings, Some(RECALCULATED_SCORES));
-    let company = scorecard::load(&archive, "ALLEGRO", "2026-12-11".parse().unwrap()).unwrap();
+    let company = scorecard::load(&archive, "ALLEGRO", "2026-12-12".parse().unwrap()).unwrap();
     let html = ParsedHtml::parse_document(&history_page(&company));
     let bars = Selector::parse(".score-chart [data-score]").unwrap();
     let points: Vec<_> = html
@@ -1293,10 +1298,20 @@ fn history_shows_only_recalculations_and_rankings_of_the_current_version() {
         .map(|bar| bar.value().attr("data-score").unwrap())
         .collect();
     assert!(points.len() > 5);
+    assert_eq!(
+        text(&html, ".score-chart [data-origin=oryginalny] title"),
+        ["2026-12-12: 2 · oryginalny"]
+    );
+    assert_eq!(
+        html.select(&Selector::parse(".score-chart [data-origin=odtworzony]").unwrap())
+            .count(),
+        points.len() - 1
+    );
     for (date, score) in [
         ("2026-11-20", "4"),
         ("2026-12-09", "6"),
-        ("2026-12-11", "2"),
+        ("2026-12-10", "6"),
+        ("2026-12-12", "2"),
     ] {
         let point = Selector::parse(&format!(".score-chart [data-date='{date}']")).unwrap();
         assert_eq!(
@@ -1308,7 +1323,7 @@ fn history_shows_only_recalculations_and_rankings_of_the_current_version() {
             Some(score)
         );
     }
-    let outdated = Selector::parse(".score-chart [data-date='2026-12-10']").unwrap();
+    let outdated = Selector::parse(".score-chart [data-date='2026-12-11']").unwrap();
     assert!(html.select(&outdated).next().is_none());
 }
 
@@ -1322,6 +1337,7 @@ fn history_uses_a_three_month_window_and_fixed_score_scale() {
         .map(|(date, score)| crate::company_archive::SavedScore {
             date: date.parse().unwrap(),
             score,
+            reconstructed: true,
         })
         .collect();
     let html = ParsedHtml::parse_document(&history_page(&company));
@@ -1339,4 +1355,95 @@ fn history_uses_a_three_month_window_and_fixed_score_scale() {
         text(&html, ".score-chart .axis-label"),
         ["−7", "−7", "0", "0", "+7", "+7"]
     );
+}
+
+#[test]
+fn pepco_card_scores_negative_debt_and_distinguishes_zero_from_missing_inputs() {
+    let root =
+        FsPath::new(env!("CARGO_MANIFEST_DIR")).join("../research/return-validation/replay/data");
+    let archive = ArchiveIndex::read(&root).unwrap();
+    let company = scorecard::load(&archive, "PEPCO", crate::gics_norms::FROZEN_ON).unwrap();
+    let html = ParsedHtml::parse_document(&render_company(&company));
+    assert!(text(&html, ".report-summary, .metric-rule").is_empty());
+    assert_eq!(
+        text(&html, ".band:first-of-type .metric .score"),
+        ["+1", "+1", "−1", "−1", "0"]
+    );
+    assert_eq!(
+        text(
+            &html,
+            "[data-metric=debt_to_equity] .fundamental-comparison dd"
+        ),
+        ["-35,21", "2,0616"]
+    );
+    assert_eq!(company.scores.row.fundamental_score, Some(0));
+    assert_eq!(company.scores.row.final_score, Some(2));
+    let mut input: Value =
+        serde_json::from_slice(&fs::read(root.join("PEPCO/fundamentals.json")).unwrap()).unwrap();
+    input["fundamentals"]["long_term_liabilities"] = Value::Null;
+    let tmp = tempfile::tempdir().unwrap();
+    write_json(tmp.path(), "fundamentals.json", &input);
+    let company = scorecard::load(
+        &ArchiveIndex::read(tmp.path()).unwrap(),
+        "PEPCO",
+        crate::gics_norms::FROZEN_ON,
+    )
+    .unwrap();
+    let html = ParsedHtml::parse_document(&render_company(&company));
+    assert_eq!(
+        text(&html, "[data-metric=debt_to_equity] .score"),
+        ["Brak danych"]
+    );
+}
+
+#[test]
+fn ranking_table_distinguishes_empty_weeks_from_a_missing_week() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let mut input = report("KGHM");
+    for (field, amount) in [
+        ("net_income_parent", 200),
+        ("operating_profit", 200),
+        ("equity_parent", 550),
+        ("operating_cash_flow", 200),
+    ] {
+        input["fundamentals"][field] = json!(amount);
+    }
+    write_json(root, "fundamentals.json", &input);
+    write_json(
+        root,
+        "history.json",
+        &json!({
+            "instrument":{"code":"KGHM"}, "fetched_at":"2026-12-12T10:00:00Z",
+            "candles":[{"date":"2025-11-28","close":100},{"date":"2025-12-30","close":103},{"date":"2026-12-11","close":100}]
+        }),
+    );
+    for (folder, day) in [("previous", "06"), ("current", "12")] {
+        write_json(
+            root,
+            &format!("{folder}/shorts.json"),
+            &json!({
+                "code":"KGHM","isin":"PLKGHM000017","fetched_at":format!("2026-12-{day}T10:00:00Z"),"positions":[]
+            }),
+        );
+    }
+    for (sentiment, total) in [(Some(0), Some(3)), (None, None)] {
+        if sentiment.is_none() {
+            fs::remove_file(root.join("previous/shorts.json")).unwrap();
+        }
+        let result = rank_directory(root, crate::gics_norms::FROZEN_ON).unwrap();
+        let row = result.rows.into_iter().find(|r| r.code == "KGHM").unwrap();
+        assert_eq!((row.sentiment_score, row.final_score), (sentiment, total));
+        let html = ParsedHtml::parse_document(&render(&[row], None));
+        let expected = if sentiment.is_some() { "0" } else { "" };
+        assert_eq!(text(&html, "tbody .score"), ["2", "1", expected, "3"]);
+        assert_eq!(
+            text(&html, ".provisional-label"),
+            if total.is_none() {
+                vec!["wstępny"]
+            } else {
+                vec![]
+            }
+        );
+    }
 }

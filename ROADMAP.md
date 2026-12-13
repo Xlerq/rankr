@@ -2,7 +2,7 @@
 
 ## Cel
 
-Lokalna aplikacja webowa porównuje spółki GPW według jawnych reguł punktowych. Wynik porządkuje spółki według tych reguł. Horyzont 3–12 miesięcy dotyczy planowanej oceny związku rankingu z późniejszymi zwrotami.
+Lokalna aplikacja webowa porównuje spółki GPW według jawnych reguł punktowych. W pracy badany jest związek pozycji w rankingu ze zwrotem po 10 sesjach. Horyzont 3–12 miesięcy pozostaje tematem dalszych badań.
 
 Koszyk MVP obejmuje 20 spółek z mapy WIG20 dołączonej do programu. Aktualizacja składu indeksu wymaga zmiany mapy.
 
@@ -93,8 +93,11 @@ Tygodniowa tablica KNF należy do etapu 7. Raporty COT pozostają osobnym źród
 ## Etap 8. Walidacja na zebranych danych
 
 - [ ] Porównać zapisane rankingi z późniejszymi zmianami cen do lutego 2027. Dane fundamentalne ograniczyć do obserwacji zgromadzonych od uruchomienia importera; dla cen korzystać także z pobranego archiwum EOD, używając do sygnałów wyłącznie historii dostępnej na dzień danego rankingu.
-- [ ] Dla ocen z pełnymi 3 miesiącami obserwacji policzyć korelację Spearmana i różnicę zwrotów najwyżej oraz najniżej ocenionych spółek; porównać ustalone modele.
-- [ ] Wygenerować tabele i wykresy w Rust oraz opisać pokrycie danych, długość obserwacji i wyniki. Ocenę po 6 i 12 miesiącach pozostawić na dalsze zbieranie danych.
+- [ ] Dla zamkniętych okien 10 sesji policzyć korelację Spearmana i różnicę zwrotów najwyżej oraz najniżej ocenionych spółek. Porównać wyniki z wcześniejszym zwrotem za 20 sesji, osobno dla każdej wersji punktacji.
+- [ ] Wygenerować tabele i wykresy w Rust oraz opisać pokrycie danych, długość obserwacji i wyniki.
+
+Ocenę po 3–12 miesiącach pozostawiono do dalszych badań. Dla v9 pierwsze
+okno kwartalne może się zamknąć najwcześniej 10 marca 2027 r.
 
 ## Etap 9. Ukończenie pracy
 

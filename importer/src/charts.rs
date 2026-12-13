@@ -239,13 +239,18 @@ fn draw_scores(svg: &mut String, scores: &[SavedScore], axis: &DateAxis) {
     }
     for saved in scores {
         let Some(value) = saved.score else { continue };
+        let origin = if saved.reconstructed {
+            "odtworzony"
+        } else {
+            "oryginalny"
+        };
         let x = axis.x(saved.date);
         let y = middle - f64::from(value) * scale;
         let bar_width = (axis.step * 0.65).min(1.2);
         if value == 0 {
             let _ = write!(
                 svg,
-                "<line class=\"score-zero\" data-date=\"{}\" data-score=\"0\" data-x=\"{x:.6}\" x1=\"{:.6}%\" y1=\"{middle:.2}\" x2=\"{:.6}%\" y2=\"{middle:.2}\"><title>{}: 0</title></line>",
+                "<line class=\"score-zero\" data-date=\"{}\" data-origin=\"{origin}\" data-score=\"0\" data-x=\"{x:.6}\" x1=\"{:.6}%\" y1=\"{middle:.2}\" x2=\"{:.6}%\" y2=\"{middle:.2}\"><title>{}: 0 · {origin}</title></line>",
                 saved.date,
                 x - bar_width / 2.0,
                 x + bar_width / 2.0,
@@ -255,7 +260,7 @@ fn draw_scores(svg: &mut String, scores: &[SavedScore], axis: &DateAxis) {
             let class = if value > 0 { "positive" } else { "negative" };
             let _ = write!(
                 svg,
-                "<rect class=\"score-bar {class}\" data-date=\"{}\" data-score=\"{value}\" data-x=\"{x:.6}\" x=\"{:.6}%\" y=\"{:.2}\" width=\"{bar_width:.6}%\" height=\"{:.2}\"><title>{}: {value}</title></rect>",
+                "<rect class=\"score-bar {class}\" data-date=\"{}\" data-origin=\"{origin}\" data-score=\"{value}\" data-x=\"{x:.6}\" x=\"{:.6}%\" y=\"{:.2}\" width=\"{bar_width:.6}%\" height=\"{:.2}\"><title>{}: {value} · {origin}</title></rect>",
                 saved.date,
                 x - bar_width / 2.0,
                 y.min(middle),
