@@ -82,7 +82,7 @@ rankings/YYYY-MM-DD_HH-MM-SS.nnnnnnnnnZ/ranking.json
 ```
 
 Each file contains the UTC calculation timestamp (`computed_at`), ranking date
-(`as_of`), `scoring_version`, and rows with company codes, sectors, all three
+(`as_of`), and rows with company codes, sectors, all three
 family scores and `final_score`. Missing scores stay `null`, while genuine
 zeros stay `0`. Empty rankings are not archived.
 
@@ -93,12 +93,14 @@ Snapshots use the data available locally after that launch's refresh, including
 older data if some downloads failed. An archive error is printed to stderr and
 does not stop the web server. Keep a backup of the archive directory.
 
-**Historia punktów** displays one series calculated with the current scoring
-version. The binary includes the recalculated results from
+**Historia punktów** displays a single series. The binary includes scores from
 `data/recalculated_scores.json`. Rankings saved with the current rules extend
 the series with the latest observation per company and UTC date. The
 recalculation uses local data, historical KNF reports and verified prices.
 A missing component leaves the final score blank.
+
+[Return validation](research/return-validation/README.md) compares scores with
+later returns. It evaluates recorded and reconstructed scores separately.
 
 ### Chart code
 
@@ -111,9 +113,6 @@ rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.128 --locked
 bash scripts/build-chart-ui.sh
 ```
-
-When changing scoring formulas, thresholds or weights, increment
-`SCORING_VERSION` in `importer/src/ranking.rs` to distinguish stored models.
 
 ## Ranking page
 
@@ -129,8 +128,7 @@ families with weights 1/1/1; a missing family gives a missing final score. Rows
 keep the ranking's order. An empty cell means a missing result, while a genuine
 zero is displayed as `0`.
 
-Sentiment uses `v2-weekly-sentiment`: the latest available observation in the
-current ISO week versus the latest in the immediately preceding ISO week, for
-the same ISIN, using UTC fetch dates. The current week is provisional; a missing
-week gives a missing score. Old ranking snapshots retain their original scores.
+Sentiment compares the latest observation in the current ISO week with the
+latest in the immediately preceding ISO week for the same ISIN, using UTC
+fetch dates. The current week is provisional. A missing week gives a missing score.
 Two empty position lists give zero. The first snapshot alone cannot produce sentiment.

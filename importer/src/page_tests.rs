@@ -222,11 +222,11 @@ fn bank_history_ignores_outdated_scores_and_keeps_original_files() {
         );
         root.join(relative)
     };
-    let original = write("2026-10-29", "v1", Some(0));
+    let original = write("2026-10-29", "incompatible", Some(0));
     let original_contents = fs::read(&original).unwrap();
-    write("2026-11-05", "v2-weekly-sentiment", Some(0));
-    write("2026-11-06", "v2-weekly-sentiment", Some(0));
-    write("2026-11-07", "v2-weekly-sentiment", None);
+    write("2026-11-05", "incompatible", Some(0));
+    write("2026-11-06", "incompatible", Some(0));
+    write("2026-11-07", "incompatible", None);
     write("2026-11-08", crate::ranking::SCORING_VERSION, Some(1));
     let index = ArchiveIndex::read(root).unwrap();
     let values = |code| {
@@ -1284,9 +1284,9 @@ fn history_shows_only_recalculations_and_rankings_of_the_current_version() {
             }),
         );
     };
-    saved("2026-11-20", "v2-weekly-sentiment", 5);
-    saved("2026-12-10", "v9-financials-four-metrics", 7);
-    saved("2026-12-11", "v9-financials-four-metrics", 7);
+    saved("2026-11-20", "incompatible", 5);
+    saved("2026-12-10", "incompatible", 7);
+    saved("2026-12-11", "incompatible", 7);
     saved("2026-12-12", crate::ranking::SCORING_VERSION, 2);
     let (mut archive, rankings) = ArchiveIndex::scan(root).unwrap();
     archive.load_scores(rankings, Some(RECALCULATED_SCORES));

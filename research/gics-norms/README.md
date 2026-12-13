@@ -1,6 +1,6 @@
 # Kalibracja norm GICS z 12 grudnia 2026 r.
 
-Tabela `data/raw/gics_norms.csv` zawiera jedną normę dla pary grupa GICS i wskaźnik. Program odczytuje tę wersję tabeli dla dat rankingu od 12 grudnia 2026 r. Wcześniejsze zapisane rankingi zachowują własne wersje zasad.
+Tabela `data/raw/gics_norms.csv` zawiera jedną normę dla pary grupa GICS i wskaźnik. Normy zamrożono 12 grudnia 2026 r.
 
 ## Sprawdzenie mapy spółek
 
@@ -104,26 +104,6 @@ W pozostałych tabelach BiznesRadaru zachowano raportowany wynik akcjonariuszy
 jednostki dominującej. Jeżeli występuje działalność zaniechana, z samej
 tabeli nie zawsze da się ustalić przypadającą na nich część tego wyniku.
 
-### Porównanie v9 i v10
-
-Wersja `v10-audited-gics` zachowuje wszystkie 47 median i połówek pasm
-z `v9-financials-four-metrics`. Zmieniły się trzy rozstępy.
-
-| Grupa | Miara | v9 | v10 |
-| --- | --- | ---: | ---: |
-| 3010 | Zobowiązania do kapitału | 21,1640 | 20,9805 |
-| 4030 | Udział kapitału w aktywach | 0,0050 | 0,0048 |
-| 5020 | Marża netto | 0,2984 | 0,2810 |
-
-[Porównanie 20 spółek](ranking-comparison.csv) oparto na dwóch obliczeniach
-`ranking::rank_directory` dla tego samego lokalnego archiwum na 12.12.2026.
-Wynik v9 zgadza się z oryginalnym zapisem z 11:49:57 UTC. Miejsce oznacza
-numer wiersza po sortowaniu, przy remisie decyduje kod spółki. Wszystkie
-składowe, sumy i miejsca pozostały bez zmian. Ponieważ progi i reguły są
-identyczne, w historii v10 zachowano wcześniejsze przeliczenia oraz dodano
-ostatnie dostępne zapisy z 10 i 12 grudnia. Nie utworzono zapisu za 11 grudnia.
-Oryginały v9 pozostają w archiwum. Porównanie nie jest pomiarem późniejszych zwrotów.
-
 ## Jedna reguła dla wszystkich grup
 
 Dla każdej spółki obliczono średnią wskaźnika ze wszystkich dostępnych
@@ -148,7 +128,7 @@ cargo run --locked --offline --quiet -p rankr --example calibrate_gics_norms | d
 ```
 
 Przykład `calibrate_gics_norms` czyta zamrożone obserwacje i wypisuje tabelę.
-Przelicza się ją ręcznie. Do badania zwrotów wykorzystuje się obserwacje od
-daty zamrożenia i kontroluje wersję scoringu. W grupie 5020 mediana średnich marży netto wynosi 40,72% w próbie z pięciu lat.
+W [porównaniu historycznym](../return-validation/README.md) zastosowano te same
+normy do wcześniejszych dat. Wyniki mają charakter retrospektywny. W grupie 5020 mediana średnich marży netto wynosi 40,72% w próbie z pięciu lat.
 
 Źródła identyfikacji grup. [MSCI, GICS Methodology](https://www.msci.com/indexes/documents/methodology/1_MSCI_Global_Industry_Classification_Standard_GICS_Methodology_20250220.pdf) · [Biuletyn GPW, październik 2026](https://www.gpw.pl/pub/GPW/statystyki/statystyki_miesieczne/202610_GPW.pdf)

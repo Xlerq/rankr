@@ -1,4 +1,4 @@
-//! Evaluate recorded rankings against later adjusted closes on the same sessions.
+//! Compare scores with later returns, keeping reconstructions separate from recorded rankings.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -22,7 +22,7 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 struct Snapshot {
     as_of: NaiveDate,
-    computed_at: DateTime<Utc>,
+    computed_at: Option<DateTime<Utc>>,
     scoring_version: Option<String>,
     rows: Vec<Score>,
 }
@@ -43,16 +43,55 @@ fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
 
 fn rankings(
     root: &Path,
-    version: &str,
+    reconstructed: bool,
     cutoff: NaiveDate,
 ) -> Result<BTreeMap<NaiveDate, Snapshot>> {
     let mut daily = BTreeMap::<NaiveDate, Snapshot>::new();
+    if reconstructed {
+        #[derive(Deserialize)]
+        struct History {
+            scoring_version: String,
+            through: NaiveDate,
+            rankings: Vec<Snapshot>,
+        }
+        let history: History =
+            serde_json::from_str(include_str!("../../data/recalculated_scores.json"))?;
+        ensure!(
+            history.scoring_version == SCORING_VERSION,
+            "incompatible score history"
+        );
+        let basket = rankr::history::YahooSymbolMap::bundled()?.instruments();
+        for day in history.rankings {
+            if day.as_of > cutoff.min(history.through) {
+                continue;
+            }
+            // Require a complete basket before checking price availability.
+            let codes: BTreeSet<_> = day
+                .rows
+                .iter()
+                .filter(|r| r.final_score.is_some())
+                .map(|r| r.code.as_str())
+                .collect();
+            if codes.len() == basket.len()
+                && day.rows.len() == basket.len()
+                && basket
+                    .iter()
+                    .all(|instrument| codes.contains(instrument.code.as_str()))
+            {
+                ensure!(
+                    daily.insert(day.as_of, day).is_none(),
+                    "duplicate ranking date"
+                );
+            }
+        }
+        return Ok(daily);
+    }
     let mut skipped = Vec::new();
     for path in find_files(root, "ranking.json", &mut skipped)? {
         let snapshot: Snapshot = read(&path)?;
-        if snapshot.scoring_version.as_deref() != Some(version)
+        if snapshot.scoring_version.as_deref() != Some(SCORING_VERSION)
             || snapshot.as_of > cutoff
-            || snapshot.computed_at.date_naive() != snapshot.as_of
+            || snapshot.computed_at.map(|time| time.date_naive()) != Some(snapshot.as_of)
         {
             continue;
         }
@@ -242,23 +281,23 @@ fn main() -> Result<()> {
         args.pop();
     }
     ensure!(
-        (2..=3).contains(&args.len()),
-        "usage: validate_scoring ARCHIVE YYYY-MM-DD [SCORING_VERSION] [--compare]"
+        args.len() == 2 || (args.len() == 3 && args[2] == "--reconstructed"),
+        "usage: validate_scoring ARCHIVE YYYY-MM-DD [--reconstructed] [--compare]"
     );
     let root = Path::new(&args[0]);
     let cutoff = args[1].parse().context("invalid cutoff date")?;
-    let version = args.get(2).map_or(SCORING_VERSION, String::as_str);
-    evaluate(root, cutoff, version, compare, stdout().lock())
+    let reconstructed = args.len() == 3;
+    evaluate(root, cutoff, reconstructed, compare, stdout().lock())
 }
 
 fn evaluate(
     root: &Path,
     cutoff: NaiveDate,
-    version: &str,
+    reconstructed: bool,
     compare: bool,
     writer: impl std::io::Write,
 ) -> Result<()> {
-    let rankings = rankings(root, version, cutoff)?;
+    let rankings = rankings(root, reconstructed, cutoff)?;
     let codes = rankings
         .values()
         .flat_map(|snapshot| snapshot.rows.iter().map(|row| row.code.as_str()))
@@ -279,7 +318,7 @@ fn evaluate(
     };
     let mut output = csv::Writer::from_writer(writer);
     let mut header = vec![
-        "scoring_version",
+        "source",
         "as_of",
         "computed_at",
         "horizon",
@@ -349,9 +388,17 @@ fn evaluate(
                 let spread = quartile_spread(&score, &returns);
                 let baseline_spread = quartile_spread(&momentum, &returns);
                 let mut record = vec![
-                    version.into(),
+                    if reconstructed {
+                        "reconstructed"
+                    } else {
+                        "recorded"
+                    }
+                    .into(),
                     day.to_string(),
-                    snapshot.computed_at.to_rfc3339(),
+                    snapshot
+                        .computed_at
+                        .map(|time| time.to_rfc3339())
+                        .unwrap_or_default(),
                     horizon.label().into(),
                     entry_day.map(ToString::to_string).unwrap_or_default(),
                     end.map(|day| day.to_string()).unwrap_or_default(),
@@ -404,36 +451,42 @@ mod tests {
     use super::*;
 
     #[test]
-    fn replay_matches_recorded_windows_and_all_price_variants() -> Result<()> {
+    fn replay_matches_reconstructed_windows_and_all_price_variants() -> Result<()> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../research/return-validation");
-        for (day, version, compare, name) in [
-            ("2026-12-09", "v2-weekly-sentiment", false, "pilot.csv"),
-            (
-                "2026-12-09",
-                "v2-weekly-sentiment",
-                true,
-                "pilot-comparison.csv",
-            ),
-            (
-                "2026-12-12",
-                "v9-financials-four-metrics",
-                false,
-                "current.csv",
-            ),
+        let data = root.join("replay/data");
+        let cutoff = "2026-12-12".parse()?;
+        let mut output = Vec::new();
+        evaluate(&data, cutoff, true, true, &mut output)?;
+        ensure!(
+            output == std::fs::read(root.join("closed-windows.csv"))?,
+            "replay differs from reference"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn recorded_rankings_use_the_latest_compatible_same_day_snapshot() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let cutoff = "2026-12-12".parse()?;
+        for (time, rules, score) in [
+            ("2026-12-12T10:00:00Z", SCORING_VERSION, 1),
+            ("2026-12-12T11:00:00Z", SCORING_VERSION, 2),
+            ("2026-12-12T12:00:00Z", "incompatible", 3),
+            ("2026-12-13T10:00:00Z", SCORING_VERSION, 4),
         ] {
-            let mut output = Vec::new();
-            evaluate(
-                &root.join("replay/data"),
-                day.parse()?,
-                version,
-                compare,
-                &mut output,
-            )?;
-            assert_eq!(
-                String::from_utf8(output)?,
-                std::fs::read_to_string(root.join(name))?
-            );
+            let folder = root.path().join(score.to_string());
+            std::fs::create_dir(&folder)?;
+            let snapshot = serde_json::json!({
+                "as_of": cutoff,
+                "computed_at": time,
+                "scoring_version": rules,
+                "rows": [{"code": "ALLEGRO", "final_score": score}]
+            });
+            std::fs::write(folder.join("ranking.json"), snapshot.to_string())?;
         }
+        let daily = rankings(root.path(), false, cutoff)?;
+        assert_eq!(daily.len(), 1);
+        assert_eq!(daily[&cutoff].rows[0].final_score, Some(2));
         Ok(())
     }
 

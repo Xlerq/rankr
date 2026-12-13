@@ -190,7 +190,7 @@ W rozdziale~\ref{chap:data} opisano źródła danych i podział spółek na grup
 
 W rozdziale~\ref{chap:tests} przedstawiono wyniki testów pięciu wymagań aplikacji. Dla 12 grudnia 2026~r. z tych samych plików odtworzono kolejność i punkty wszystkich 20 spółek. Po wyłączeniu raportów ocenianej spółki z obliczeń jej norm branżowych miejsce zmieniło 14 spółek. Oznacza to, że na kolejność wpływa również dobór przedsiębiorstw użytych do wyznaczenia norm.
 
-Dla dwóch wcześniejszych wersji porównano miejsca w rankingu z późniejszymi zwrotami po dziesięciu sesjach. Punktem odniesienia była kolejność spółek według zwrotu z poprzednich 20 sesji. Po uzupełnieniu dostępnych cen PZU w wersji v1 ranking był mniej zgodny z późniejszymi zwrotami niż punkt odniesienia we wszystkich ośmiu próbach. W wersji v2 uzyskano większą zgodność w ośmiu z dziesięciu prób. Okresy obserwacji częściowo się pokrywały. Aktualną wersję v11 sprawdzono na zapisanych danych. Okres obserwacji był zbyt krótki do oceny jej skuteczności.
+Dla odtworzonych ocen sprawdzono, czy wyżej punktowane spółki osiągały wyższe zwroty po dziesięciu sesjach. W badanym okresie kolejność spółek według zwrotu z poprzednich 20 sesji była przeciętnie bardziej zgodna z późniejszymi zwrotami. Normy branżowe ustalono po badanych sesjach, dlatego wynik tego porównania nie wystarcza do oceny skuteczności prognozowania.
 
 \clearpage
 \chapter{Analiza problemu i źródła danych}
@@ -437,7 +437,7 @@ rankings/YYYY-MM-DD_HH-MM-SS.nnnnnnnnnZ/ranking.json
 
 Osobny plik \texttt{raw.json} przechowuje treść odpowiedzi oraz informacje o jej źródle i pobraniu. Dla fundamentów zapisuje się odpowiedzi zawierające nowe dane oraz odpowiedzi odrzucone przez parser. Każdą stronę rejestru KNF archiwizuje się raz, a przetworzone dane zapisuje się osobno dla każdej spółki. Dla cen zapisywana jest surowa odpowiedź z pierwszego importu oraz odpowiedzi odrzucone podczas odświeżania.
 
-Po pobraniu danych serwer indeksuje pliki źródłowe i korzysta z tego indeksu przy obliczaniu rankingu oraz wyświetlaniu karty spółki. Każdy zapis rankingu trafia do osobnego katalogu oznaczonego czasem obliczenia. Wykres pokazuje jedną serię według aktualnej wersji punktacji. Dla każdej spółki i daty serwer wybiera ostatni zapis tej wersji z pliku \texttt{ranking.json} utworzonego w dniu oceny według UTC. Gdy takiego wpisu nie ma, korzysta z wyników odtworzonych w pliku JSON dołączonym podczas kompilacji. Jeśli w oryginalnym wpisie brakuje wyniku, wykres zachowuje lukę.
+Po pobraniu danych serwer indeksuje pliki źródłowe i korzysta z tego indeksu przy obliczaniu rankingu oraz wyświetlaniu karty spółki. Każdy zapis rankingu trafia do osobnego katalogu oznaczonego czasem obliczenia. Dla każdej spółki i daty serwer wybiera ostatni zgodny z regułami punktacji zapis z pliku \texttt{ranking.json} utworzonego w dniu oceny według UTC. Gdy takiego wpisu nie ma, korzysta z wyników odtworzonych w pliku JSON dołączonym podczas kompilacji. Jeśli w oryginalnym wpisie brakuje wyniku, wykres zachowuje lukę.
 
 \section{Zasady aktualizacji i obsługa błędów}
 
@@ -496,7 +496,7 @@ Plik & Zawartość \\
 \texttt{history.json} & Dzienne świece i przyczyny pominięcia niepoprawnych obserwacji \\
 \texttt{shorts.json} & ISIN, czas pobrania i lista ujawnionych pozycji \\
 \path{bank_reports/} & Pliki JSON z danymi banku, końcem kwartału, datą dostępności i adresami źródeł \\
-\texttt{ranking.json} & Data rankingu, czas obliczenia, wersja punktacji i wyniki spółek \\
+\texttt{ranking.json} & Data rankingu, czas obliczenia i wyniki spółek \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -517,7 +517,7 @@ Przykładowo odczyt KNF może zawierać pustą listę pozycji. Jest to poprawna 
 
 \section{Punkty fundamentalne}
 
-Program oblicza do pięciu wskaźników z raportu. Wskaźnik z dostępnymi danymi i ustaloną normą dostaje $-1$, $0$ lub $+1$. Wynik rodziny jest sumą przyznanych punktów. W wersji \texttt{v11-negative-debt} punkt odniesienia stanowi mediana średnich spółek. Wcześniejsze zapisy zachowują własne wersje zasad.
+Program oblicza do pięciu wskaźników z raportu. Wskaźnik z dostępnymi danymi i ustaloną normą dostaje $-1$, $0$ lub $+1$. Wynik rodziny jest sumą przyznanych punktów. Punktem odniesienia jest mediana średnich spółek.
 
 Marża netto mierzy część przychodów, która odpowiada wynikowi netto, a marża operacyjna dotyczy wyniku z działalności operacyjnej. Udział kapitału pokazuje, jaka część aktywów ma pokrycie w kapitale własnym. Relacja zobowiązań do kapitału wymaga obu części zobowiązań, długo- i krótkoterminowej. Relacja przepływów do wyniku pomaga ocenić, ile gotówki z działalności operacyjnej przypada na jednostkę zysku netto. Program liczy ją przy dodatnim zysku netto. Brak potrzebnej kwoty lub zerowy mianownik daje \texttt{null}. Brak wszystkich punktów oznacza brak wyniku rodziny.
 
@@ -641,19 +641,19 @@ W historii cen każda wcześniej zapisana poprawna sesja powinna występować w 
 
 \section{Prezentacja danych w przeglądarce}
 
-Rysunki~\ref{fig:app-ranking}, \ref{fig:app-company} i~\ref{fig:app-history} przedstawiają wyniki przeliczone według zasad v11 na danych z 12 grudnia 2026~r. Na pierwszym miejscu znalazło się Allegro. Po wybraniu spółki użytkownik widzi kwoty z raportu, wartość wskaźnika, medianę branżową i przyznany punkt. Zero oznacza ocenę neutralną. Etykieta „Brak danych” pojawia się, gdy nie można obliczyć wyniku.
+Rysunki~\ref{fig:app-ranking}, \ref{fig:app-company} i~\ref{fig:app-history} przedstawiają wyniki obliczone na podstawie danych z 12 grudnia 2026~r. Na pierwszym miejscu znalazło się Allegro. Po wybraniu spółki użytkownik widzi kwoty z raportu, wartość wskaźnika, medianę branżową i przyznany punkt. Zero oznacza ocenę neutralną. Etykieta „Brak danych” pojawia się, gdy nie można obliczyć wyniku.
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=\linewidth]{screenshots/mainpage.png}
-\caption{Pierwsze sześć spółek rankingu z 12 grudnia 2026~r. (v11). Allegro uzyskało 6 punktów, a CD PROJEKT i Dino Polska po 4}
+\caption{Pierwsze sześć spółek rankingu z 12 grudnia 2026~r. Allegro uzyskało 6 punktów, a CD PROJEKT i Dino Polska po 4}
 \label{fig:app-ranking}
 \end{figure}
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=\linewidth]{screenshots/scorecard.png}
-\caption{Fragment karty Allegro z 12 grudnia 2026~r. (v11). Za obie marże Allegro otrzymało po jednym punkcie}
+\caption{Fragment karty Allegro z 12 grudnia 2026~r. Za obie marże Allegro otrzymało po jednym punkcie}
 \label{fig:app-company}
 \end{figure}
 
@@ -664,7 +664,7 @@ Przykładem luki jest historia Dino Polska od 12 do 16 października 2026~r. Pod
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=\linewidth,height=0.73\textheight,keepaspectratio]{screenshots/score_history.png}
-\caption{Historia Allegro w widoku z 12 grudnia 2026~r. (v11). Dla 20 listopada wykres pokazuje odtworzoną ocenę 4 punktów i zamknięcie 64,58~zł}
+\caption{Historia Allegro w widoku z 12 grudnia 2026~r. Dla 20 listopada wykres pokazuje odtworzoną ocenę 4 punktów i zamknięcie 64,58~zł}
 \label{fig:app-history}
 \end{figure}
 
@@ -693,8 +693,8 @@ W1 & Nowy katalog i połączenie z dostawcami &
 Pobranie raportu i cen KGHM, rejestru KNF i raportów bankowych bez logowania lub kluczy API. &
 Odczytano raport KGHM za I--III kw. 2026~r., cenę z 11 grudnia i rejestr KNF. Osobny test odczytał dokumenty pięciu banków. \\
 \addlinespace
-W2 & Dwa obliczenia bez sieci dla 12 grudnia, v11 &
-Zgodność kolejności, trzech składowych i sumy ze wzorcem v11. &
+W2 & Dwa obliczenia bez sieci dla 12 grudnia &
+Zgodność kolejności, trzech składowych i sumy ze wzorcem. &
 W obu próbach wszystkie 20 wierszy zgadzało się ze wzorcem i wynikami w historii. \\
 \addlinespace
 W3 & Dwie puste listy KNF, potem usunięcie starszego pliku &
@@ -712,15 +712,15 @@ W pierwszej próbie otrzymano $2+1+0=3$. W drugiej pole KNF było puste, a przy 
 \end{tabularx}
 \end{table}
 
-Polecenie \verb|cargo test --workspace --locked --offline| zakończyło się zaliczeniem 141 testów. Domyślnie pomijany test pobierania dokumentów bankowych uruchomiono osobno z dostępem do sieci i programem \texttt{pdftotext}. Odczytano wyniki roczne za 2025~r. oraz dane za II i III kwartał 2026~r. Próba potwierdza obsługę dostępnych dokumentów. W dniu testu nie zakończył się jeszcze IV kwartał, od którego działa automatyczne uzupełnianie kolejnych okresów.
+Polecenie \verb|cargo test --workspace --locked --offline| zakończyło się zaliczeniem 142 testów. Domyślnie pomijany test pobierania dokumentów bankowych uruchomiono osobno z dostępem do sieci i programem \texttt{pdftotext}. Odczytano wyniki roczne za 2025~r. oraz dane za II i III kwartał 2026~r. Próba potwierdza obsługę dostępnych dokumentów. W dniu testu nie zakończył się jeszcze IV kwartał, od którego działa automatyczne uzupełnianie kolejnych okresów.
 
-W przeglądarce Chromium porównano tabelę ze wzorcem v11. Na wykresie Allegro sprawdzono daty, ceny otwarcia i zamknięcia oraz minima i maksima świec. Porównano też daty, wartości i pochodzenie ocen z zapisami w plikach. Ostatnią ocenę odtworzono dla soboty 12 grudnia. Nie towarzyszy jej świeca, ponieważ ostatnia sesja odbyła się dzień wcześniej.
+W przeglądarce Chromium porównano tabelę ze wzorcem. Na wykresie Allegro sprawdzono daty, ceny otwarcia i zamknięcia oraz minima i maksima świec. Porównano też daty, wartości i pochodzenie ocen z zapisami w plikach. Ostatnią ocenę odtworzono dla soboty 12 grudnia. Nie towarzyszy jej świeca, ponieważ ostatnia sesja odbyła się dzień wcześniej.
 
 \subsection{Kontrola danych do wyznaczania norm}
 
 W bilansie Żabki za 2022~r. zobowiązania krótkoterminowe wyniosły 6\,096\,650 tys. zł, a długoterminowe 6\,624\,521 tys. zł \cite{zabkaprospekt}. Powtórzenie drugiej kwoty w obu pozycjach zawyżało sumę pasywów o 527\,871 tys. zł. Test bilansu uwzględnia też udziały niekontrolujące, czyli część kapitału spółek zależnych należącą do pozostałych właścicieli.
 
-Kwoty bilansowe Allianz odczytano z dokładnością do miliona euro \cite{allianzbilans}. Po tej zmianie i korekcie danych Żabki oraz CD PROJEKT przeliczono 47 norm. Zmieniły się trzy rozstępy. Wszystkie mediany i granice pasm pozostały takie same. Dla tych samych danych z 12 grudnia 2026~r. porównano wersje v9 i v10. Każda z 20 spółek zachowała punkty i miejsce w tabeli.
+Kwoty bilansowe Allianz odczytano z dokładnością do miliona euro \cite{allianzbilans}. Po sprawdzeniu danych Allianz, Żabki i CD PROJEKT ponownie obliczono 47 norm branżowych. Mediany i granice pasm były zgodne z wartościami w tabeli norm.
 
 \subsection{Od raportu Allegro do wyniku końcowego}
 
@@ -728,7 +728,7 @@ Dla Allegro wykorzystano skonsolidowane dane GPW / Notorii za pierwsze trzy kwar
 
 \begin{table}[!htbp]
 \centering
-\caption{Punkty fundamentalne Allegro z 12 grudnia 2026~r. (v11)}
+\caption{Punkty fundamentalne Allegro z 12 grudnia 2026~r.}
 \label{tab:allegro-score}
 \small
 \setlength{\tabcolsep}{3pt}
@@ -749,14 +749,14 @@ Zobowiązania długoterminowe i krótkoterminowe dały łącznie $6\,229\,400+3\
 
 Średni zwrot w sześciu wcześniejszych grudniach wyniósł $4{,}52\%$, czyli powyżej progu $2\%$. Cena zamknięcia z 11 grudnia wyniosła 68,57~zł i była o $59{,}08\%$ wyższa od SMA200 wynoszącej około 43,10~zł. Oba składniki dały po jednym punkcie, więc $T=2$. Suma ujawnionych pozycji krótkich spadła z $0{,}50\%$ w odczycie z 6 grudnia do zera w odczycie z 12 grudnia. Stąd $N=1$ i wynik $Q=3+2+1=6$, zgodny z pierwszym wierszem rankingu na rysunku~\ref{fig:app-ranking}.
 
-W przypadku Pepco zobowiązania wyniosły $3\,489\,500$ tys. euro, a kapitał własny $-99\,100$ tys. euro. Iloraz wyniósł $-35{,}21$, więc za dług przyznano $-1$. Obie marże dały po $+1$, udział kapitału w aktywach $-1$, a przepływy do zysku $0$. Fundamenty dały łącznie $0$, technika $2$, a sentyment $0$. Po przeliczeniu danych z 12 grudnia według zasad v11 wynik Pepco spadł z 3 do 2 punktów, a spółka przesunęła się z miejsca 5. na 9. Punkty pozostałych spółek nie zmieniły się.
+W przypadku Pepco zobowiązania wyniosły $3\,489\,500$ tys. euro, a kapitał własny $-99\,100$ tys. euro. Iloraz wyniósł $-35{,}21$, więc za dług przyznano $-1$. Obie marże dały po $+1$, udział kapitału w aktywach $-1$, a przepływy do zysku $0$. Fundamenty dały łącznie $0$, technika $2$, a sentyment $0$. Z sumą 2 punktów Pepco zajęło 9. miejsce w rankingu z 12 grudnia.
 
 \section{Ograniczenia}
 \label{sec:limitations}
 
 Każdy punkt ma taką samą wagę, ale fundamenty mogą zmienić wynik silniej niż technika lub sygnał KNF. Ten sam wynik końcowy może też oznaczać inny udział dostępnych punktów w zależności od grupy GICS. Wycena pozostaje poza zakresem punktacji. Rejestr KNF pokazuje tylko ujawnione pozycje, więc pusta lista nie dowodzi braku krótkiej sprzedaży.
 
-Normy opierają się na niewielu spółkach w każdej grupie. Przy dużych różnicach między ich modelami działalności wspólna mediana może słabo opisywać typową spółkę. Wpływ składu grup na miejsca w rankingu sprawdzono w podrozdziale~\ref{sec:sensitivity}
+Normy opierają się na niewielu spółkach w każdej grupie. Przy dużych różnicach między ich modelami działalności wspólna mediana może słabo opisywać typową spółkę. Wpływ składu grup na miejsca w rankingu sprawdzono w podrozdziale~\ref{sec:sensitivity}.
 
 Wskaźniki bieżące z GPW / Notorii porównuje się z normami opartymi na pełnych latach obrotowych z BiznesRadaru i raportów emitentów. Odczyty mogą różnić się długością okresu, zakresem konsolidacji, definicją pozycji lub uwzględnieniem późniejszych korekt. Program zapisuje okres i zakres konsolidacji bieżącego raportu. Przy odczycie bliskim granicy pasma nawet mała różnica definicji może zmienić punkt. Skali tego wpływu nie oszacowano dla całego koszyka.
 
@@ -768,30 +768,30 @@ Stały skład koszyka ogranicza możliwość uogólnienia wyników na inne okres
 
 \section{Ocena przydatności rankingu}
 
-Dla każdej wersji i daty UTC wybrano ostatni ranking zapisany w dniu oceny. Przy pomiarze zwrotów pominięto wyniki odtworzone według późniejszych reguł. Datę końcową badania ustalono na 12 grudnia 2026~r., zgodnie z datą zestawu użytego do odtworzenia rankingu. Okno pomiaru to okres od zamknięcia pierwszej sesji po dacie rankingu do zamknięcia dziesiątej kolejnej sesji lub pierwszej sesji przypadającej co najmniej trzy miesiące po rozpoczęciu pomiaru. Zwrot obliczono tylko dla zakończonych okien z dostępnymi cenami.
+Z historii ocen wybrano dni, dla których udało się odtworzyć wynik każdej z 20 spółek. Dla każdej takiej daty pomiar zwrotu rozpoczynał się na zamknięciu następnej sesji i kończył dziesięć sesji później. Ten okres nazwano oknem pomiaru. Uwzględniono tylko okna zakończone do 12 grudnia 2026~r. Normy branżowe ustalono 12 grudnia, więc przy odtwarzaniu ocen wykorzystano informacje niedostępne w dniu oceny.
 
 \subsection{Porównanie historyczne Allegro i Dino Polska}
 
-Dla rankingu z 20 listopada 2026~r. z godziny 19:59 UTC użyto wersji \texttt{v2-weekly-sentiment}. Pomiar rozpoczęto na zamknięciu pierwszej sesji po tym zapisie, 23 listopada. Zakończono go dziesięć sesji później, 7 grudnia. Zwrot obliczono ze skorygowanych cen zamknięcia bez uwzględniania kosztów transakcji (tab.~\ref{tab:short-return-example}).
+Dla ocen z 20 listopada 2026~r. pomiar rozpoczęto 23 listopada i zakończono 7 grudnia. Zwrot obliczono ze skorygowanych cen zamknięcia bez uwzględniania kosztów transakcji (tab.~\ref{tab:short-return-example}).
 
 \begin{table}[htbp]
 \centering
-\caption{Oryginalne oceny z 20 listopada 2026~r. (v2) i zwroty po dziesięciu sesjach}
+\caption{Odtworzone oceny z 20 listopada 2026~r. i zwroty po dziesięciu sesjach}
 \label{tab:short-return-example}
 \small
 \begin{tabularx}{\textwidth}{Xrrrr}
 \toprule
 Spółka & Punkty & 23.11 (zł) & 07.12 (zł) & Zwrot \\
 \midrule
-Allegro & 5 & $67{,}68$ & $71{,}12$ & $+5{,}08\%$ \\
-Dino Polska & 7 & $37{,}20$ & $36{,}63$ & $-1{,}53\%$ \\
+Allegro & 4 & $67{,}68$ & $71{,}12$ & $+5{,}08\%$ \\
+Dino Polska & 4 & $37{,}20$ & $36{,}63$ & $-1{,}53\%$ \\
 \bottomrule
 \end{tabularx}
 \par\smallskip
-\raggedright\footnotesize Obliczenia własne na podstawie zapisu rankingu i skorygowanych cen zamknięcia z Yahoo Finance \cite{yahooquotes}.
+\raggedright\footnotesize Obliczenia własne na podstawie odtworzonych ocen i cen zamknięcia z Yahoo Finance~\cite{yahooquotes}.
 \end{table}
 
-Dino Polska zajmowało pierwsze miejsce w rankingu, a cena akcji spadła. Allegro miało niższą ocenę i w tym samym czasie zyskało. Datę wybrano do zilustrowania tej rozbieżności. Na rysunku~\ref{fig:app-history} przy 20 listopada widnieją 4 punkty Allegro. Jest to wynik odtworzony według reguł v11. W tabeli użyto 5 punktów, które zapisano w listopadzie.
+Obie spółki uzyskały po 4 punkty. Allegro otrzymało 3 punkty za fundamenty i 0 za technikę, a Dino Polska odpowiednio 1 i 2. Sygnał KNF dał obu spółkom po jednym punkcie. Mimo tej samej sumy kurs Allegro wzrósł o $5{,}08\%$, a kurs Dino Polska spadł o $1{,}53\%$.
 
 \subsection{Porównanie z wcześniejszym zwrotem}
 
@@ -799,9 +799,9 @@ Jako punkt odniesienia przyjęto momentum, czyli w tym badaniu stopę zwrotu z 2
 
 Kolejność spółek według punktacji oraz według momentum porównano osobno z kolejnością według późniejszych zwrotów. Współczynnik korelacji rang Spearmana $\rho$ przyjmuje wartości od $-1$ do $1$. Wartości bliższe jedności oznaczają większą zgodność kolejności. Przy remisie spółkom przypisano średnią rangę zajętych miejsc \cite{nistspearman}. Dodatkowo od średniego zwrotu górnej ćwiartki odjęto średni zwrot dolnej ćwiartki. Do obu grup włączono wszystkie spółki z remisem na ich granicy. Jeśli grupy mają część wspólną, różnicy się nie oblicza.
 
-\subsection{Zamknięte okna według wersji punktacji}
+\subsection{Wyniki po dziesięciu sesjach}
 
-W wersji v1 porównywano ostatni odczyt KNF z ostatnim dostępnym odczytem z wcześniejszego dnia. Wersja v2 wprowadziła porównanie kolejnych tygodni. Dla każdej wersji obliczono mediany wyników z jej zamkniętych okien (tab.~\ref{tab:windows}). Punktacja i momentum korzystają z tych samych skorygowanych cen. Dla uzupełnionych sesji PZU porównano ceny otwarcia i zamknięcia oraz minima i maksima dzienne z obu serwisów \cite{pzubiznesradar,pzustockanalysis}. Wszystkie te ceny były zgodne. Rozbieżności w wolumenie nie wpływają na obliczony zwrot.
+Porównano oceny z okresu od 15 września do 26 listopada 2026~r. W tabeli~\ref{tab:windows} podano mediany dla skorygowanych cen zamknięcia przed uzupełnieniem luk w notowaniach PZU i po ich uzupełnieniu. Dla uzupełnionych sesji PZU porównano ceny otwarcia i zamknięcia oraz minima i maksima dzienne z obu serwisów \cite{pzubiznesradar,pzustockanalysis}. Wszystkie te ceny były zgodne. Rozbieżności w wolumenie nie wpływają na obliczony zwrot.
 
 \begin{table}[!htbp]
 \centering
@@ -812,28 +812,26 @@ W wersji v1 porównywano ostatni odczyt KNF z ostatnim dostępnym odczytem z wcz
 \begin{tabularx}{\textwidth}{@{}Xcrrrrr@{}}
 \toprule
  & & & \multicolumn{2}{c}{$\rho$} & \multicolumn{2}{c}{Różnica ćwiartek (p.p.)}\\
-Wersja i ceny & Okna & Spółki & Punkty & Momentum & Punkty & Momentum \\
+Ceny & Okna & Spółki & Punkty & Momentum & Punkty & Momentum \\
 \midrule
-v1, Yahoo & 8 & 19 & 0,040 & 0,522 & $-0{,}25$ & 8,35 \\
-v1, uzupełnienia PZU & 8 & 20 & 0,103 & 0,502 & $-0{,}17$ & 8,35 \\
-v2, Yahoo & 10 & 19 & 0,358 & 0,078 & 3,70 & 3,11 \\
-v2, uzupełnienia PZU & 10 & 19--20 & 0,418 & 0,090 & 3,62 & 3,11 \\
+Yahoo Finance & 48 & 19--20 & 0,072 & 0,161 & $-0{,}25$ & 4,29 \\
+Po uzupełnieniu PZU & 48 & 19--20 & 0,041 & 0,157 & $-0{,}31$ & 4,29 \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-W pierwotnych danych Yahoo Finance w każdym oknie brakowało co najmniej jednej ceny PZU. Po uzupełnieniu luk z pliku korekt nadal brakowało zamknięć PZU z 10 i 11 grudnia. Dlatego w dwóch ostatnich oknach v2 uwzględniono po 19 spółek. Były to okna dla ocen z 25 i 26 listopada.
+W danych Yahoo Finance w 39 oknach brakowało co najmniej jednej ceny PZU. Po uzupełnieniu luk nadal brakowało cen zamknięcia z 10 i 11 grudnia. Dlatego dla ocen z 25 i 26 listopada uwzględniono po 19 spółek, a dla pozostałych dat po 20.
 
-Po uzupełnieniu cen w wersji v1 korelacja punktacji z późniejszym zwrotem była niższa niż korelacja momentum we wszystkich ośmiu oknach. W wersji v2 punktacja uzyskała wyższą korelację w ośmiu z dziesięciu okien, a większą różnicę zwrotów skrajnych ćwiartek w pięciu. Wynik porównania zależy więc także od wybranej miary.
+Po uzupełnieniu cen mediana korelacji wyniosła $0{,}041$ dla punktacji i $0{,}157$ dla momentum. Punktacja uzyskała wyższą korelację w 19 z 48 okien. Mediana różnicy zwrotów między najwyżej i najniżej ocenionymi spółkami wyniosła $-0{,}31$~p.p. Dla spółek uporządkowanych według momentum wyniosła $4{,}29$~p.p.
 
-W v1 oceniano rankingi z okresu od 29 października do 11 listopada, a w v2 od 11 do 26 listopada. W v2 sąsiednie okna mają osiem albo dziewięć wspólnych zwrotów dziennych. W v1 dla 10 i 11 listopada daty wejścia i wyjścia były identyczne. Wielokrotne wykorzystanie tych samych sesji ogranicza liczbę niezależnych obserwacji. Na tej podstawie nie można przypisać różnicy między wersjami samej zmianie reguły KNF.
+Na 48 dat ocen przypadło 45 różnych okresów pomiaru. W 43 z 47 par sąsiednich okien powtarzało się dziewięć z dziesięciu dziennych zwrotów. Wyniki tych porównań są więc od siebie zależne.
 
-Dla wersji v3--v10 nie zamknęło się żadne okno dziesięciu sesji. Dla v11 na dzień zakończenia badania dostępne było tylko przeliczenie wsteczne. Dla żadnej wersji nie upłynęły trzy miesiące od wejścia. Przydatność punktacji w horyzoncie 3--12 miesięcy pozostaje do sprawdzenia.
+Do końca badania dla żadnej z wybranych dat nie upłynęły trzy miesiące od rozpoczęcia pomiaru. Przydatność punktacji w horyzoncie 3--12 miesięcy pozostaje do sprawdzenia.
 
 \section{Analiza wrażliwości rankingu}
 \label{sec:sensitivity}
 
-W badaniu wykorzystano ranking v11 odtworzony dla 12 grudnia 2026~r. i 49 wariantów ze zmianą jednego założenia. Tabela~\ref{tab:sensitivity} pokazuje wybrane porównania. Średnie przesunięcie to suma bezwzględnych zmian miejsc podzielona przez 20. Spółka, której suma punktów pozostała bez zmian, może przesunąć się w tabeli wskutek zmiany oceny innej spółki.
+W badaniu wykorzystano ranking odtworzony dla 12 grudnia 2026~r. i 49 wariantów ze zmianą jednego założenia. Tabela~\ref{tab:sensitivity} pokazuje wybrane porównania. Średnie przesunięcie to suma bezwzględnych zmian miejsc podzielona przez 20. Spółka, której suma punktów pozostała bez zmian, może przesunąć się w tabeli wskutek zmiany oceny innej spółki.
 
 \begin{table}[!htbp]
 \centering
@@ -878,7 +876,7 @@ We wszystkich pięciu próbach spełniono przyjęte kryteria. Lokalne pliki wyst
 
 Podobnie jak u Piotroskiego \cite{piotroski}, wynik można rozłożyć na pojedyncze sygnały. Różnice w doborze spółek i regułach ograniczają możliwość porównania skuteczności obu metod. Zgodnie z podejściem Saisany i współautorów \cite{saisana} sprawdzono, które założenia wpływają na miejsca w tabeli. W badanym dniu dobór spółek do norm miał większe znaczenie niż zmiana szerokości pasm o jedną piątą. W przypadku sygnału KNF istotne jest ograniczenie opisane przez Janka i współautorów \cite{jank}. Zniknięcie wpisu z publicznego rejestru nie pozwala stwierdzić, czy inwestor zamknął pozycję.
 
-Pozostaje otwarte pytanie, czy wyższy wynik v11 pomaga wskazać spółki o wyższych przyszłych zwrotach. Krótkie porównania wcześniejszych wersji dały różne wyniki względem momentum. Dalsze badanie powinno korzystać z oryginalnych zapisów jednej wersji, obejmować rozłączne okresy oraz uwzględniać koszty transakcyjne i zmiany składu indeksu. Do tego czasu ranking może służyć do wyboru spółek wymagających dokładniejszej analizy.
+W badanej próbie ranking według momentum lepiej odzwierciedlał kolejność spółek według późniejszych zwrotów niż ranking punktowy. Oceny odtworzono z użyciem norm ustalonych po badanych sesjach. Do sprawdzenia skuteczności prognozowania potrzebne są rankingi zapisane przed rozpoczęciem pomiaru zwrotów. W dalszym badaniu należy wybrać rozłączne okresy oraz uwzględnić koszty transakcyjne i zmiany składu indeksu.
 
 \clearpage
 \phantomsection
@@ -1223,7 +1221,7 @@ National Institute of Standards and Technology.
 \textbf{Słowa kluczowe:} WIG20, GICS, ranking, punktacja, Rust
 \\
 
-W pracy przedstawiono aplikację internetową \textit{rankr} do porównywania 20 spółek z indeksu WIG20. Program napisany w języku Rust łączy dane finansowe spółek, historię cen akcji i ujawnione pozycje krótkie. Wskaźniki finansowe porównuje ze stałymi progami wyznaczonymi dla grup branżowych GICS. Na podstawie zapisanych danych odtworzono punkty i miejsca wszystkich spółek w rankingu z 12 grudnia 2026~r. Dla dwóch wcześniejszych wersji porównano miejsca spółek z kolejnością według zwrotów po dziesięciu sesjach. Wynik porównania zależał od wersji rankingu. Dla aktualnej wersji okres obserwacji był zbyt krótki, aby ocenić jej skuteczność.
+W pracy przedstawiono aplikację internetową \textit{rankr} do porównywania 20 spółek z indeksu WIG20. Program napisany w języku Rust łączy dane finansowe spółek, historię cen akcji i ujawnione pozycje krótkie. Wskaźniki finansowe porównuje ze stałymi progami wyznaczonymi dla grup branżowych GICS. Na podstawie zapisanych danych odtworzono punkty i miejsca wszystkich spółek w rankingu z 12 grudnia 2026~r. Odtworzone oceny porównano ze zwrotami po dziesięciu sesjach. Kolejność spółek według zwrotu z poprzednich 20 sesji była przeciętnie bardziej zgodna z późniejszymi zwrotami niż kolejność według punktów. Normy branżowe ustalono po badanych sesjach, co ogranicza możliwość oceny skuteczności prognozowania.
 
 \vfill
 \noindent\rule{\textwidth}{2pt}
@@ -1241,7 +1239,7 @@ W pracy przedstawiono aplikację internetową \textit{rankr} do porównywania 20
 \textbf{Keywords:} WIG20, GICS, ranking, scoring, Rust
 \\
 
-This thesis presents \textit{rankr}, a web application for comparing 20 companies in the WIG20 index. Written in Rust, the application combines company financial data, share price histories and publicly disclosed short positions. It compares financial ratios with fixed thresholds calculated for GICS industry groups. All scores and ranks for 12 December 2026 were reproduced from the stored data. A comparison of two earlier ranking versions with subsequent ten-session returns yielded mixed results. The observation period was too short to assess the predictive performance of the current version.
+This thesis presents \textit{rankr}, a web application for comparing 20 companies in the WIG20 index. Written in Rust, the application combines company financial data, share price histories and publicly disclosed short positions. It compares financial ratios with fixed thresholds calculated for GICS industry groups. All scores and ranks for 12 December 2026 were reproduced from the stored data. Reconstructed scores were compared with returns over the following ten trading sessions. Rankings based on returns over the preceding 20 sessions had a higher median rank correlation with subsequent returns than rankings based on scores. The industry thresholds were set after the sessions studied, limiting the conclusions that can be drawn about predictive performance.
 
 \vfill
 \clearpage

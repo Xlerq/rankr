@@ -55,12 +55,11 @@ Obliczenia używają `Decimal`. Mnożnik `unit_multiplier` opisuje jednostkę
 kwot raportu. W ilorazach wspólny mnożnik licznika i mianownika się skraca.
 Zysk netto i kapitał własny dotyczą udziałowców jednostki dominującej.
 
-W wersji `v11-negative-debt` punktem odniesienia jest mediana średnich
+Punktem odniesienia jest mediana średnich
 poszczególnych spółek. Każdy emitent ma równą wagę. Tabela
 `data/raw/gics_norms.csv` zawiera zamrożone mediany, połówki pasm i rozstępy.
 Dane obejmują lata obrotowe 2021–2025 (ubezpieczenia 2022–2025) oraz
-III kw. 2024–III kw. 2026 dla banków. Po korekcie danych 12 grudnia 2026 r.
-zmieniły się trzy rozstępy. Wszystkie progi pozostały zgodne z v9.
+III kw. 2024–III kw. 2026 dla banków.
 [Źródła i kalibracja norm](research/gics-norms/README.md).
 
 Połówka pasma to większa z 10% wartości bezwzględnej mediany i minimum dla
@@ -90,7 +89,6 @@ W tej grupie mediana zobowiązań do kapitału wynosi 0,1288, a połówka
 pasma 0,5. Dla nieujemnej wartości do 0,6288 włącznie punkt wynosi 0,
 powyżej tej granicy −1. Wspólne minimum ogranicza premiowanie małych
 różnic zadłużenia. Zakres fundamentów grupy 5020 to od −5 do +4.
-Dla obliczeń przed datą kalibracji obowiązują pierwotne progi sektorowe.
 
 ### Usługi finansowe i ubezpieczenia (GICS 4020 i 4030)
 
@@ -118,8 +116,7 @@ Punktację ustala się dla ROE za 12 miesięcy, udziału kredytów niepracujący
 ROE lub większa nadwyżka CET1 oraz niższy NPL lub C/I. Nadwyżka CET1 poniżej
 1 p.p. daje −1, a do +1 potrzeba co najmniej 3 p.p. nadwyżki. Zakres oceny banku
 wynosi od −4 do +4. Banki korzystają z tabeli `4010`, a program wybiera ostatni
-raport danego banku dostępny przed dniem rankingu UTC. Dla dat sprzed kalibracji
-używa wcześniejszej metody opartej na komplecie raportów i medianie kwartału.
+raport danego banku dostępny przed dniem rankingu UTC.
 
 Raporty banków za II i III kwartał 2026 są w `data/raw/bank_fundamentals.csv`.
 Część porównań z II kwartału pochodzi z późniejszych publikacji. Aplikacja
@@ -165,9 +162,10 @@ Suma fundamentów to 0, a wynik końcowy to 2. Brak danych do obliczeń
 pozostaje odrębny od neutralnego zera.
 
 W historii pełny kolor oznacza oryginalny wynik z danego dnia UTC, przygaszony
-oznacza wynik odtworzony. Obie serie wejściowe muszą mieć bieżącą wersję.
+oznacza wynik odtworzony.
 Ostatni oryginalny odczyt ma pierwszeństwo, również gdy nie ma pełnego wyniku.
-[Walidacja](research/return-validation/README.md) korzysta wyłącznie z oryginałów.
+[Walidacja](research/return-validation/README.md) rozdziela oceny zapisane w dniu obliczeń
+od ocen odtworzonych na potrzeby porównania historycznego.
 
 ### Osiągalne zakresy przy pełnych danych
 

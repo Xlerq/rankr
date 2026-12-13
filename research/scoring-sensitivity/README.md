@@ -1,7 +1,7 @@
 # Wrażliwość rankingu z 12 grudnia 2026 r.
 
-Badanie obejmuje 20 spółek i 50 wariantów, w tym punkt odniesienia
-`v11-negative-debt`. W każdym wariancie koszyk pozostaje taki sam.
+Ranking 20 spółek porównano z 49 wariantami, w których zmieniono po jednym
+założeniu. W każdym wariancie koszyk pozostaje taki sam.
 Wyniki opisują kolejność w jednym dniu. Nie mierzono przyszłych zwrotów.
 
 ## Powtórzenie obliczeń
@@ -23,12 +23,12 @@ technicznych. Miary banków wyrażono w procentach lub punktach procentowych,
 pozostałe wskaźniki i średnią zwrotów grudniowych w postaci ułamków.
 `years` oznacza liczbę dostępnych grudni. Zamknięcie i SMA200 podano w zł.
 Puste kolumny dotyczą miar spoza danego szablonu. Ujemna relacja zobowiązań
-do kapitału PEPCO daje −1. Dane z 12 grudnia przeliczono według reguł v11.
+do kapitału PEPCO daje −1.
 
 Sygnał KNF w tym badaniu jest wejściem. Pozostałe składowe i kolejność
 sprawdzono względem zapisanych wartości z aplikacji. Program przelicza
 wszystkie 47 norm z [obserwacji](../gics-norms/README.md) i sprawdza ich
-zgodność z tabelą v11. Używa tej samej funkcji punktowania miar finansowych
+zgodność z tabelą norm. Używa tej samej funkcji punktowania miar finansowych
 co aplikacja. Próba odtworzenia kończy się błędem przy rozbieżności
 z bazowymi składowymi, sumą lub kolejnością.
 
@@ -80,7 +80,7 @@ dla wszystkich 20 spółek. Zmiana miejsca może wynikać z punktów innej spó�
 - W grupie 5020 pasmo długu obejmuje zero. `relative_debt` zastępuje
   w tym przypadku połówkę 0,5 przez 10% mediany. Pasmo wynosi wtedy
   0,11592–0,14168. CD PROJEKT z relacją 0,07196 uzyskałby punkt więcej
-  i przestałby remisować z Dino. Zachowano wspólne minimum v11, które
+  i przestałby remisować z Dino. Zachowano wspólne minimum, które
   ogranicza premiowanie małych różnic przy niskim zadłużeniu.
 - Progi techniczne sprawdzono oddzielnie przy zmianie o ±20% oraz po
   usunięciu pasma. Jeden punkt bazowy (bp) oznacza 0,01 punktu procentowego.
@@ -89,7 +89,7 @@ dla wszystkich 20 spółek. Zmiana miejsca może wynikać z punktów innej spó�
   W próbce najbliższe odchylenia poniżej i powyżej 3% wyniosły 1,92%
   i 4,51%. Brak zmian przy przesuwaniu tego progu wynika z rozkładu cen
   w badanym dniu. Wybór 2% i 3% jest założeniem projektu. Nie szukano
-  progów maksymalizujących zwrot ani nie zmieniano reguł v11.
+  progów maksymalizujących zwrot ani nie zmieniano reguł punktacji.
 
 ## Odniesienie do literatury
 

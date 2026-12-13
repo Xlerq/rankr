@@ -1,4 +1,4 @@
-//! Technical v1: calendar-month seasonality points plus SMA200 trend points.
+//! Technical score: calendar-month seasonality points plus SMA200 trend points.
 //! Only daily closes strictly before the ranking date participate.
 
 use std::collections::BTreeMap;

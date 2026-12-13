@@ -29,7 +29,7 @@ Po każdym etapie uzupełniamy odpowiadającą mu część `thesis/main.tex` i t
 
 Wybrana liczba to suma bieżących, ujawnionych krótkich pozycji netto różnych posiadaczy dla jednego ISIN-u, w procentach wyemitowanego kapitału. Źródło podaje posiadacza, emitenta, ISIN, procent pozycji, datę obliczenia i ostatniej aktualizacji. Nie sumujemy kolejnych historycznych zgłoszeń tej samej pozycji. Według [opisu KNF](https://www.knf.gov.pl/podmioty/Rejestry_i_Ewidencje/rks?articleId=56674&p_id=18) próg publiczny wynosi 0,5% na posiadacza, z kolejnymi progami co 0,1 punktu procentowego; próg zgłoszenia do nadzorcy 0,1% nie oznacza publicznego dostępu do tych mniejszych pozycji. Rejestr nie mierzy opinii wszystkich inwestorów, pozycji długich ani całości krótkiej sprzedaży. Brak wpisu nie oznacza optymizmu tłumu, braku krótkich pozycji ani ich zamknięcia; punkty zależą od porównania snapshotów.
 
-Reguła `v2-weekly-sentiment`: porównać ostatni zapisany odczyt bieżącego tygodnia ISO z ostatnim odczytem bezpośrednio poprzedniego tygodnia, dla tego samego ISIN i według dat pobrania UTC. Bieżący tydzień jest niepełny; brak odczytu w którymkolwiek z tych tygodni daje `null`. Wzrost sumy → −1, spadek → +1, brak zmiany → 0, także gdy zmienia się lista posiadaczy. Nie ma filtra 0,5% w punktacji ani minimalnego odstępu między pobraniami. Jedna pusta lista ma sumę 0; dwie puste listy dają 0, a brak pary daje `null`. Punkt dodatni oznacza tylko spadek ujawnionego zaangażowania krótkiego, nie potwierdzony optymizm. Reguła jest przyjętą konwencją, bez kalibracji. Odrzucamy głosy dotyczące całego WIG20, ogólne pozycjonowanie detaliczne bez identyfikatora konkretnej spółki GPW oraz analizę newsów modelem.
+Porównać ostatni zapisany odczyt bieżącego tygodnia ISO z ostatnim odczytem bezpośrednio poprzedniego tygodnia, dla tego samego ISIN i według dat pobrania UTC. Bieżący tydzień jest niepełny; brak odczytu w którymkolwiek z tych tygodni daje `null`. Wzrost sumy → −1, spadek → +1, brak zmiany → 0, także gdy zmienia się lista posiadaczy. Nie ma filtra 0,5% w punktacji ani minimalnego odstępu między pobraniami. Jedna pusta lista ma sumę 0; dwie puste listy dają 0, a brak pary daje `null`. Punkt dodatni oznacza tylko spadek ujawnionego zaangażowania krótkiego, nie potwierdzony optymizm. Reguła jest przyjętą konwencją, bez kalibracji. Odrzucamy głosy dotyczące całego WIG20, ogólne pozycjonowanie detaliczne bez identyfikatora konkretnej spółki GPW oraz analizę newsów modelem.
 
 ## Etap 1. Podstawa projektu i lokalne archiwum
 
@@ -48,11 +48,11 @@ Reguła `v2-weekly-sentiment`: porównać ostatni zapisany odczyt bieżącego ty
 
 ## Etap 3. Scoring potencjału wzrostu
 
-- [x] Zaimplementować podstawowe wskaźniki `fundamental`. Od 9.12.2026 obowiązuje mediana średnich spółek z pasmem zależnym od wskaźnika. Normy wyznaczono z pełnych lat obrotowych 2021–2025 i wieloletnich danych kwartalnych banków. Wynik jest sumą dostępnych punktów, a brak wszystkich daje `null`.
-- [x] Oceniać banki według czterech miar: ROE, NPL, nadwyżki CET1 i kosztów do dochodów, ze stałą normą GICS 4010 jako punktem odniesienia od 9.12.2026.
+- [x] Zaimplementować podstawowe wskaźniki `fundamental`. Punktem odniesienia jest mediana średnich spółek z pasmem zależnym od wskaźnika. Normy wyznaczono z pełnych lat obrotowych 2021–2025 i wieloletnich danych kwartalnych banków. Wynik jest sumą dostępnych punktów, a brak wszystkich daje `null`.
+- [x] Oceniać banki według czterech miar: ROE, NPL, nadwyżki CET1 i kosztów do dochodów, ze stałą normą GICS 4010 jako punktem odniesienia.
 - [ ] Dodać wycenę do rodziny `fundamental` po uzupełnieniu potrzebnych danych.
 - [ ] Dodać dynamikę rok do roku do rodziny `fundamental`: wzrost przychodów i zysku na podstawie porównywalnych raportów, nie sam poziom ROE.
-- [x] Zaimplementować `technical` v1: `technical_score = seasonality_points + trend_points`, bez wag wewnętrznych i osobnego sygnału momentum. Sezonowość używa wszystkich dostępnych zakończonych analogicznych miesięcy z lat ubiegłych (wystarczy jeden), z progami ±2%; trend to SMA200 z pasem 3%, a mniej niż 200 sesji daje trend 0. Sezonowość liczyć z `adjusted_close` z rezerwowym `close`, a trend z `close`. Używać wyłącznie cen dla `date < as_of`. Brak sezonowości daje `technical_score = null`. Scoring działa w programie `rankr` na zapisanej historii cen.
+- [x] Zaimplementować `technical` jako `technical_score = seasonality_points + trend_points`, bez wag wewnętrznych i osobnego sygnału momentum. Sezonowość używa wszystkich dostępnych zakończonych analogicznych miesięcy z lat ubiegłych (wystarczy jeden), z progami ±2%; trend to SMA200 z pasem 3%, a mniej niż 200 sesji daje trend 0. Sezonowość liczyć z `adjusted_close` z rezerwowym `close`, a trend z `close`. Używać wyłącznie cen dla `date < as_of`. Brak sezonowości daje `technical_score = null`. Scoring działa w programie `rankr` na zapisanej historii cen.
 - [x] Zaimplementować `sentiment_score` ze zmiany sumy ujawnionych shortów KNF między dwoma snapshotami według reguł i ograniczeń opisanych w Etapie 0.
 - [x] Obliczać wspólny ranking: `final_score = fundamental_score + technical_score + sentiment_score`, z wagami 1/1/1, bez normalizacji końcowej i mapowania na procent zwrotu. Stosować te same wagi dla całego WIG20, w tym banków. Brak którejkolwiek rodziny oznacza `final_score = null`, a nie zero.
 
@@ -78,7 +78,7 @@ Tygodniowa tablica KNF należy do etapu 7. Raporty COT pozostają osobnym źród
 
 - [x] Przy starcie `rankr`, po uzupełnieniu danych, przeliczać i zapisywać snapshot rankingu na dziś UTC jako sumę punktów trzech rodzin z wagami 1/1/1; stosować ten sam zestaw dla całego WIG20, w tym banków. Brak rodziny daje `final_score = null`.
 - [x] Po uruchomieniu otwierać `http://127.0.0.1:3000/` z tabelą dzisiejszego rankingu UTC.
-- [x] Zapisywać w snapshotach datę i czas obliczenia, identyfikator `scoring_version`, trzy składowe oraz wynik końcowy. Reguła wag 1/1/1 jest opisana w `SCORING.md`.
+- [x] Zapisywać w snapshotach datę i czas obliczenia, trzy składowe oraz wynik końcowy. Reguła wag 1/1/1 jest opisana w `SCORING.md`.
 - [ ] Zapisywać wynik prostego momentum jako punkt odniesienia do oceny rankingu na późniejszych zwrotach.
 - [x] Udostępnić przez Axum ranking, kartę spółki, sezonowość, historię punktów i tablicę KNF.
 - [ ] Udostępnić status aktualizacji w interfejsie.
@@ -93,11 +93,10 @@ Tygodniowa tablica KNF należy do etapu 7. Raporty COT pozostają osobnym źród
 ## Etap 8. Walidacja na zebranych danych
 
 - [ ] Porównać zapisane rankingi z późniejszymi zmianami cen do lutego 2027. Dane fundamentalne ograniczyć do obserwacji zgromadzonych od uruchomienia importera; dla cen korzystać także z pobranego archiwum EOD, używając do sygnałów wyłącznie historii dostępnej na dzień danego rankingu.
-- [ ] Dla zamkniętych okien 10 sesji policzyć korelację Spearmana i różnicę zwrotów najwyżej oraz najniżej ocenionych spółek. Porównać wyniki z wcześniejszym zwrotem za 20 sesji, osobno dla każdej wersji punktacji.
+- [x] Dla odtworzonych ocen i zamkniętych okien 10 sesji policzyć korelację Spearmana i różnicę zwrotów najwyżej oraz najniżej ocenionych spółek. Porównać wyniki z wcześniejszym zwrotem za 20 sesji. [Wyniki porównania](research/return-validation/README.md).
 - [ ] Wygenerować tabele i wykresy w Rust oraz opisać pokrycie danych, długość obserwacji i wyniki.
 
-Ocenę po 3–12 miesiącach pozostawiono do dalszych badań. Dla v9 pierwsze
-okno kwartalne może się zamknąć najwcześniej 10 marca 2027 r.
+Ocenę po 3–12 miesiącach pozostawiono do dalszych badań.
 
 ## Etap 9. Ukończenie pracy
 

@@ -18,10 +18,9 @@ fn main() -> Result<()> {
     let expected: Expected = serde_json::from_slice(&std::fs::read(root.join("expected.json"))?)?;
     ensure!(
         expected.scoring_version == SCORING_VERSION,
-        "reference version mismatch"
+        "incompatible reference ranking"
     );
-    // A replay is not a same-day original. Check the chart reconstruction
-    // independently of the archived snapshots used for return validation.
+    // Compare the chart history with a fresh calculation from the source files.
     let history: serde_json::Value =
         serde_json::from_str(include_str!("../../data/recalculated_scores.json"))?;
     ensure!(history["scoring_version"] == SCORING_VERSION);
@@ -68,7 +67,7 @@ fn main() -> Result<()> {
             index + 1
         );
     }
-    println!("{} {SCORING_VERSION}: 20/20 matching rows", expected.as_of);
+    println!("{}: 20/20 matching rows", expected.as_of);
     Ok(())
 }
 

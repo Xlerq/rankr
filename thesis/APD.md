@@ -17,7 +17,7 @@ Aplikacja webowa do punktowej oceny i monitorowania spółek z indeksu WIG20
 
 ## Streszczenie
 
-W pracy przedstawiono aplikację internetową rankr do porównywania 20 spółek z indeksu WIG20. Program napisany w języku Rust łączy dane finansowe spółek, historię cen akcji i ujawnione pozycje krótkie. Wskaźniki finansowe porównuje ze stałymi progami wyznaczonymi dla grup branżowych GICS. Na podstawie zapisanych danych odtworzono punkty i miejsca wszystkich spółek w rankingu z 12 grudnia 2026 r. Dla dwóch wcześniejszych wersji porównano miejsca spółek z kolejnością według zwrotów po dziesięciu sesjach. Wynik porównania zależał od wersji rankingu. Dla aktualnej wersji okres obserwacji był zbyt krótki, aby ocenić jej skuteczność.
+W pracy przedstawiono aplikację internetową rankr do porównywania 20 spółek z indeksu WIG20. Program napisany w języku Rust łączy dane finansowe spółek, historię cen akcji i ujawnione pozycje krótkie. Wskaźniki finansowe porównuje ze stałymi progami wyznaczonymi dla grup branżowych GICS. Na podstawie zapisanych danych odtworzono punkty i miejsca wszystkich spółek w rankingu z 12 grudnia 2026 r. Odtworzone oceny porównano ze zwrotami po dziesięciu sesjach. Kolejność spółek według zwrotu z poprzednich 20 sesji była przeciętnie bardziej zgodna z późniejszymi zwrotami niż kolejność według punktów. Normy branżowe ustalono po badanych sesjach, co ogranicza możliwość oceny skuteczności prognozowania.
 
 ## Słowa kluczowe
 
@@ -29,7 +29,7 @@ A Web Application for Scoring and Monitoring WIG20 Companies
 
 ## Abstract
 
-This thesis presents rankr, a web application for comparing 20 companies in the WIG20 index. Written in Rust, the application combines company financial data, share price histories and publicly disclosed short positions. It compares financial ratios with fixed thresholds calculated for GICS industry groups. All scores and ranks for 12 December 2026 were reproduced from the stored data. A comparison of two earlier ranking versions with subsequent ten-session returns yielded mixed results. The observation period was too short to assess the predictive performance of the current version.
+This thesis presents rankr, a web application for comparing 20 companies in the WIG20 index. Written in Rust, the application combines company financial data, share price histories and publicly disclosed short positions. It compares financial ratios with fixed thresholds calculated for GICS industry groups. All scores and ranks for 12 December 2026 were reproduced from the stored data. Reconstructed scores were compared with returns over the following ten trading sessions. Rankings based on returns over the preceding 20 sessions had a higher median rank correlation with subsequent returns than rankings based on scores. The industry thresholds were set after the sessions studied, limiting the conclusions that can be drawn about predictive performance.
 
 ## Keywords
 

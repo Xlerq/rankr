@@ -61,7 +61,7 @@ impl GicsEntry {
     }
 }
 
-// These companies were collected with v4 but were never members of the ranking.
+// These companies are used only for calibration.
 pub(crate) const CALIBRATION_ONLY_CODES: &[&str] = &["PLAYWAY", "TSGAMES"];
 
 /// Identifiers from the WIG20 map are bundled so they survive `cargo install`.
