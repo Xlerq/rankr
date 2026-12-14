@@ -1,4 +1,4 @@
-//! Presentation of the existing monthly statistic and first-session-normalized paths.
+//! Monthly returns use the previous month-end. Chart paths start at the first session.
 
 use std::collections::BTreeMap;
 
@@ -20,7 +20,6 @@ pub(crate) fn calculate(
     candles: &[CloseCandle],
     as_of: NaiveDate,
 ) -> Result<Seasonality, TechnicalError> {
-    // Reuse the scorer's mean, eligibility and price convention without changing points.
     let score = technical::score(candles, as_of)?;
     let mut months = BTreeMap::<(i32, u32), Vec<&CloseCandle>>::new();
     for candle in candles.iter().filter(|candle| candle.date <= as_of) {
@@ -32,18 +31,11 @@ pub(crate) fn calculate(
     for month in months.values_mut() {
         month.sort_by_key(|candle| candle.date);
     }
-    let previous_month = |year| {
-        if as_of.month() == 1 {
-            (year - 1, 12)
-        } else {
-            (year, as_of.month() - 1)
-        }
-    };
     let mut completed = Vec::new();
     for (&(year, month), candles) in months.iter().rev() {
         if month == as_of.month()
             && year < as_of.year()
-            && months.contains_key(&previous_month(year))
+            && months.contains_key(&technical::previous_month(year, month))
         {
             completed.push(normalize(candles)?);
         }
@@ -58,35 +50,28 @@ pub(crate) fn calculate(
         years: score.explanation.years,
         current,
         all: mean_path(&completed)?,
-        five: if completed.len() >= 5 {
-            Some(mean_path(&completed[..5])?)
-        } else {
-            None
-        },
-        ten: if completed.len() >= 10 {
-            Some(mean_path(&completed[..10])?)
-        } else {
-            None
-        },
+        five: completed.get(..5).map(mean_path).transpose()?,
+        ten: completed.get(..10).map(mean_path).transpose()?,
     })
 }
 
 fn normalize(candles: &[&CloseCandle]) -> Result<Vec<Decimal>, TechnicalError> {
-    let price = |candle: &CloseCandle| candle.adjusted_close.unwrap_or(candle.close);
     let Some(first) = candles.first() else {
         return Ok(Vec::new());
     };
-    if price(first) <= Decimal::ZERO {
+    let start = first.seasonal_price();
+    if start <= Decimal::ZERO {
         return Err(TechnicalError::InvalidClose(first.date));
     }
     candles
         .iter()
         .map(|candle| {
-            if price(candle) <= Decimal::ZERO {
+            if candle.seasonal_price() <= Decimal::ZERO {
                 return Err(TechnicalError::InvalidClose(candle.date));
             }
-            price(candle)
-                .checked_div(price(first))
+            candle
+                .seasonal_price()
+                .checked_div(start)
                 .and_then(|ratio| ratio.checked_sub(Decimal::ONE))
                 .ok_or(TechnicalError::Arithmetic)
         })

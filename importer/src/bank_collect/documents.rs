@@ -1,10 +1,8 @@
-use std::str;
-
 use anyhow::{Context, Result, ensure};
 use reqwest::{Client, StatusCode, Url};
 use scraper::{ElementRef, Html, Selector};
 
-use super::{Bank, Quarter};
+use super::{BankId, Quarter};
 
 const ALIOR: &str =
     "https://www.aliorbank.pl/dodatkowe-informacje/relacje-inwestorskie/wyniki-finansowe.html";
@@ -35,13 +33,13 @@ impl Sources {
     }
 }
 
-pub(super) async fn discover(client: &Client, bank: Bank, q: Quarter) -> Result<Option<Sources>> {
+pub(super) async fn discover(client: &Client, bank: BankId, q: Quarter) -> Result<Option<Sources>> {
     match bank {
-        Bank::Alior => alior(client, q).await,
-        Bank::Erste => erste(client, q).await,
-        Bank::MBank => mbank(client, q).await,
-        Bank::Pekao => pekao(client, q).await,
-        Bank::Pko => pko(client, q).await,
+        BankId::Alior => alior(client, q).await,
+        BankId::Erste => erste(client, q).await,
+        BankId::MBank => mbank(client, q).await,
+        BankId::Pekao => pekao(client, q).await,
+        BankId::Pko => pko(client, q).await,
     }
 }
 
@@ -77,31 +75,28 @@ async fn erste(client: &Client, q: Quarter) -> Result<Option<Sources>> {
     let financials = page(client, &url)
         .await?
         .context("missing Erste results page")?;
-    let pair = {
+    let (financial, presentation, prior_ratios) = {
         let html = Html::parse_document(&financials);
-        let financial = erste_link(&html, &url, "dane finansowe kwartalnie", q);
-        let presentation = erste_link(&html, &url, "prezentacja", q);
-        let prior = (q.number > 1)
-            .then(|| {
-                erste_link(
-                    &html,
-                    &url,
-                    "prezentacja",
-                    Quarter {
-                        number: q.number - 1,
-                        ..q
-                    },
-                )
-            })
-            .flatten();
-        financial.zip(presentation).map(|(f, p)| (f, p, prior))
+        let Some(financial) = erste_link(&html, &url, "dane finansowe kwartalnie", q) else {
+            return Ok(None);
+        };
+        let Some(presentation) = erste_link(&html, &url, "prezentacja", q) else {
+            return Ok(None);
+        };
+        let prior = if q.number > 1 {
+            let previous = Quarter {
+                number: q.number - 1,
+                ..q
+            };
+            let Some(link) = erste_link(&html, &url, "prezentacja", previous) else {
+                return Ok(None);
+            };
+            Some(link)
+        } else {
+            None
+        };
+        (financial, presentation, prior)
     };
-    let Some((financial, presentation, prior_ratios)) = pair else {
-        return Ok(None);
-    };
-    if q.number > 1 && prior_ratios.is_none() {
-        return Ok(None);
-    }
     let url = Url::parse(ERSTE_CAPITAL)?;
     let capital = page(client, &url)
         .await?
@@ -307,9 +302,7 @@ async fn page(client: &Client, url: &Url) -> Result<Option<String>> {
     }
     let bytes = read_body(response, 12 * 1024 * 1024).await?;
     Ok(Some(
-        std::str::from_utf8(&bytes)
-            .context("IR page is not UTF-8")?
-            .to_owned(),
+        String::from_utf8(bytes).context("IR page is not UTF-8")?,
     ))
 }
 

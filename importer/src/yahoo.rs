@@ -1,8 +1,8 @@
-//! Pure parsing of Yahoo's chart response. No HTTP, price adjustment or scoring.
+//! Validate Yahoo's parallel price arrays and keep only completed Warsaw sessions.
 
 use std::collections::HashSet;
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use chrono_tz::Europe::Warsaw;
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -100,20 +100,7 @@ pub(crate) fn parse_history(raw: &RawDocument) -> Result<DailyPriceHistory, Hist
         .ok_or(HistoryError::MissingInstrument)?;
     let expected = YahooSymbolMap::bundled()?;
     let symbol = expected.symbol_for(instrument)?;
-    let url = reqwest::Url::parse(&raw.url).map_err(|_| invalid("invalid source URL"))?;
-    let intervals: Vec<_> = url.query_pairs().filter(|(k, _)| k == "interval").collect();
-    if url
-        .path_segments()
-        .and_then(|mut segments| segments.next_back())
-        != Some(symbol)
-        || intervals.len() != 1
-        || intervals[0].1 != "1d"
-    {
-        return Err(invalid(
-            "source URL does not identify the requested daily company history",
-        ));
-    }
-
+    validate_url(&raw.url, symbol)?;
     let envelope: Envelope = serde_json::from_str(&raw.body)?;
     if let Some(error) = envelope.chart.error {
         return Err(invalid(format!("{}: {}", error.code, error.description)));
@@ -137,122 +124,152 @@ pub(crate) fn parse_history(raw: &RawDocument) -> Result<DailyPriceHistory, Hist
             "chart metadata does not match a daily GPW equity in PLN",
         ));
     }
-    let mut history = DailyPriceHistory {
+    let (candles, skipped_candles) = series.candles(raw.fetched_at)?;
+    Ok(DailyPriceHistory {
         instrument: instrument.clone(),
         symbol: symbol.into(),
         currency: meta.currency.clone(),
         source: raw.source,
         source_url: raw.url.clone(),
         fetched_at: raw.fetched_at,
-        candles: Vec::new(),
-        skipped_candles: Vec::new(),
-    };
-    let timestamps = series.timestamp.as_deref().unwrap_or_default();
-    if timestamps.is_empty() {
-        return Err(invalid("missing daily timestamps"));
-    }
-    let [quote] = series.indicators.quote.as_slice() else {
-        return Err(invalid("expected exactly one OHLCV series"));
-    };
-    let [adjusted] = series.indicators.adjclose.as_slice() else {
-        return Err(invalid("missing adjusted-close series"));
-    };
-    let columns = [
-        &quote.open,
-        &quote.high,
-        &quote.low,
-        &quote.close,
-        &quote.volume,
-        &adjusted.adjclose,
-    ];
-    if columns
-        .iter()
-        .any(|column| column.len() != timestamps.len())
+        candles,
+        skipped_candles,
+    })
+}
+
+fn validate_url(source_url: &str, symbol: &str) -> Result<(), HistoryError> {
+    let url = reqwest::Url::parse(source_url).map_err(|_| invalid("invalid source URL"))?;
+    let mut intervals = url.query_pairs().filter(|(key, _)| key == "interval");
+    if url
+        .path_segments()
+        .and_then(|mut segments| segments.next_back())
+        != Some(symbol)
+        || intervals.next().is_none_or(|(_, value)| value != "1d")
+        || intervals.next().is_some()
     {
-        return Err(invalid("timestamp and price array lengths differ"));
+        return Err(invalid(
+            "source URL does not identify the requested daily company history",
+        ));
     }
 
-    let today = raw.fetched_at.with_timezone(&Warsaw).date_naive();
-    let mut dates = HashSet::new();
-    let mut candles = Vec::with_capacity(timestamps.len());
-    let mut skipped_candles = Vec::new();
-    for (i, timestamp) in timestamps.iter().enumerate() {
-        let timestamp = DateTime::from_timestamp(*timestamp, 0)
-            .ok_or_else(|| invalid("invalid daily timestamp"))?;
-        let date = timestamp.with_timezone(&Warsaw).date_naive();
-        if date > today {
-            return Err(invalid("daily timestamp is later than fetch time"));
+    Ok(())
+}
+
+impl Series {
+    fn candles(
+        &self,
+        fetched_at: DateTime<Utc>,
+    ) -> Result<(Vec<DailyCandle>, Vec<SkippedCandle>), HistoryError> {
+        let timestamps = self.timestamp.as_deref().unwrap_or_default();
+        if timestamps.is_empty() {
+            return Err(invalid("missing daily timestamps"));
         }
-        if !dates.insert(date) {
-            return Err(HistoryError::DuplicateDate(date));
-        }
-        let mut skip = |reason| skipped_candles.push(SkippedCandle { date, reason });
-        // Older sessions are closed. Today's candle requires the source's session
-        // end plus a 15-minute publication margin; a live bar is never called EOD.
-        if date == today && !session_finished(meta, raw.fetched_at) {
-            skip(SkippedCandleReason::UnfinishedSession);
-            continue;
-        }
-        if timestamp > raw.fetched_at {
-            return Err(invalid("daily timestamp is later than fetch time"));
-        }
-        if columns.iter().any(|column| column[i].is_none()) {
-            skip(SkippedCandleReason::MissingValues);
-            continue;
-        }
-        let values = columns.map(|column| {
-            // arbitrary_precision retains source digits; never round via f64.
-            Decimal::from_str_exact(&column[i].as_ref().expect("checked above").to_string()).ok()
-        });
-        let [
-            Some(open),
-            Some(high),
-            Some(low),
-            Some(close),
-            Some(volume),
-            Some(adjusted_close),
-        ] = values
-        else {
-            skip(SkippedCandleReason::InvalidValues);
-            continue;
+        let [quote] = self.indicators.quote.as_slice() else {
+            return Err(invalid("expected exactly one OHLCV series"));
         };
-        if [open, high, low, close, adjusted_close]
+        let [adjusted] = self.indicators.adjclose.as_slice() else {
+            return Err(invalid("missing adjusted-close series"));
+        };
+        let columns = [
+            &quote.open,
+            &quote.high,
+            &quote.low,
+            &quote.close,
+            &quote.volume,
+            &adjusted.adjclose,
+        ];
+        if columns
             .iter()
-            .any(|v| *v <= Decimal::ZERO)
-            || volume < Decimal::ZERO
+            .any(|column| column.len() != timestamps.len())
         {
-            skip(SkippedCandleReason::InvalidValues);
-            continue;
+            return Err(invalid("timestamp and price array lengths differ"));
         }
-        if high < low || open < low || open > high || close < low || close > high {
-            skip(SkippedCandleReason::InvalidRange);
-            continue;
+
+        let today = fetched_at.with_timezone(&Warsaw).date_naive();
+        let mut dates = HashSet::new();
+        let mut candles = Vec::with_capacity(timestamps.len());
+        let mut skipped_candles = Vec::new();
+        for (i, timestamp) in timestamps.iter().enumerate() {
+            let timestamp = DateTime::from_timestamp(*timestamp, 0)
+                .ok_or_else(|| invalid("invalid daily timestamp"))?;
+            let date = timestamp.with_timezone(&Warsaw).date_naive();
+            if date > today {
+                return Err(invalid("daily timestamp is later than fetch time"));
+            }
+            if !dates.insert(date) {
+                return Err(HistoryError::DuplicateDate(date));
+            }
+            let mut skip = |reason| skipped_candles.push(SkippedCandle { date, reason });
+            // Older sessions are closed. Today's candle requires the source's session
+            // end plus a 15-minute publication margin; a live bar is never called EOD.
+            if date == today && !session_finished(&self.meta, fetched_at) {
+                skip(SkippedCandleReason::UnfinishedSession);
+                continue;
+            }
+            if timestamp > fetched_at {
+                return Err(invalid("daily timestamp is later than fetch time"));
+            }
+            match parse_candle(date, columns.map(|column| column[i].as_ref())) {
+                Ok(candle) => candles.push(candle),
+                Err(reason) => skip(reason),
+            }
         }
-        if is_placeholder_candle([open, high, low, close].map(Some), Some(volume)) {
-            skip(SkippedCandleReason::NoTrading);
-            continue;
+        if candles.is_empty() {
+            return Err(invalid(format!(
+                "no complete, finished daily candles ({} omitted rows)",
+                skipped_candles.len()
+            )));
         }
-        candles.push(DailyCandle {
-            date,
-            open,
-            high,
-            low,
-            close,
-            adjusted_close: Some(adjusted_close),
-            volume,
-        });
+        candles.sort_unstable_by_key(|candle| candle.date);
+        skipped_candles.sort_unstable_by_key(|candle| candle.date);
+        Ok((candles, skipped_candles))
     }
-    if candles.is_empty() {
-        return Err(invalid(format!(
-            "no complete, finished daily candles ({} omitted rows)",
-            skipped_candles.len()
-        )));
+}
+
+fn parse_candle(
+    date: NaiveDate,
+    fields: [Option<&Number>; 6],
+) -> Result<DailyCandle, SkippedCandleReason> {
+    if fields.iter().any(Option::is_none) {
+        return Err(SkippedCandleReason::MissingValues);
     }
-    candles.sort_unstable_by_key(|candle| candle.date);
-    skipped_candles.sort_unstable_by_key(|candle| candle.date);
-    history.candles = candles;
-    history.skipped_candles = skipped_candles;
-    Ok(history)
+    let values = fields.map(|field| {
+        // arbitrary_precision retains source digits; never round via f64.
+        Decimal::from_str_exact(field?.as_str()).ok()
+    });
+    let [
+        Some(open),
+        Some(high),
+        Some(low),
+        Some(close),
+        Some(volume),
+        Some(adjusted_close),
+    ] = values
+    else {
+        return Err(SkippedCandleReason::InvalidValues);
+    };
+    if [open, high, low, close, adjusted_close]
+        .iter()
+        .any(|v| *v <= Decimal::ZERO)
+        || volume < Decimal::ZERO
+    {
+        return Err(SkippedCandleReason::InvalidValues);
+    }
+    if high < low || open < low || open > high || close < low || close > high {
+        return Err(SkippedCandleReason::InvalidRange);
+    }
+    if is_placeholder_candle([open, high, low, close].map(Some), Some(volume)) {
+        return Err(SkippedCandleReason::NoTrading);
+    }
+    Ok(DailyCandle {
+        date,
+        open,
+        high,
+        low,
+        close,
+        adjusted_close: Some(adjusted_close),
+        volume,
+    })
 }
 
 fn session_finished(meta: &Metadata, fetched_at: DateTime<Utc>) -> bool {

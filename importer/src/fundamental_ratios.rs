@@ -57,24 +57,8 @@ pub fn calculate(input: &Fundamentals) -> Result<FundamentalRatios> {
 /// Return (net income/assets, operating profit/assets) on an annual scale.
 /// The GPW snapshot reports cumulative results but assets at the period end.
 pub fn financial_asset_returns(input: &Fundamentals) -> Result<[Option<Decimal>; 2]> {
-    let mut period = input.report_period.split_whitespace();
-    let Some(label) = period.next() else {
+    let Some(quarters) = report_quarters(&input.report_period) else {
         return Ok([None; 2]);
-    };
-    let quarters = match (label, period.next(), period.next(), period.next()) {
-        (year, None, None, None) if year.len() == 4 && year.parse::<u16>().is_ok() => 4,
-        (label, Some("kw."), Some(year), None)
-            if year.len() == 4 && year.parse::<u16>().is_ok() =>
-        {
-            match label {
-                "I" => 1,
-                "I-II" | "I–II" => 2,
-                "I-III" | "I–III" => 3,
-                "I-IV" | "I–IV" => 4,
-                _ => return Ok([None; 2]),
-            }
-        }
-        _ => return Ok([None; 2]),
     };
     let assets = input.assets.filter(|assets| *assets > Decimal::ZERO);
     let annualize = |income| -> Result<_> {
@@ -91,6 +75,25 @@ pub fn financial_asset_returns(input: &Fundamentals) -> Result<[Option<Decimal>;
         annualize(input.net_income_parent)?,
         annualize(input.operating_profit)?,
     ])
+}
+
+fn report_quarters(period: &str) -> Option<u32> {
+    let is_year = |value: &str| value.len() == 4 && value.parse::<u16>().is_ok();
+    let mut words = period.split_whitespace();
+    let label = words.next()?;
+    if is_year(label) {
+        return words.next().is_none().then_some(4);
+    }
+    if words.next()? != "kw." || !is_year(words.next()?) || words.next().is_some() {
+        return None;
+    }
+    match label {
+        "I" => Some(1),
+        "I-II" | "I–II" => Some(2),
+        "I-III" | "I–III" => Some(3),
+        "I-IV" | "I–IV" => Some(4),
+        _ => None,
+    }
 }
 
 fn divide(numerator: Option<Decimal>, denominator: Option<Decimal>) -> Result<Option<Decimal>> {

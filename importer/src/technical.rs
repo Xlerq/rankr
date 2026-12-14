@@ -19,6 +19,12 @@ pub struct CloseCandle {
     pub adjusted_close: Option<Decimal>,
 }
 
+impl CloseCandle {
+    pub(crate) fn seasonal_price(&self) -> Decimal {
+        self.adjusted_close.unwrap_or(self.close)
+    }
+}
+
 /// Older archives can omit OHLC and volume. Only complete flat OHLC with
 /// explicit zero volume is treated as a placeholder.
 #[derive(Deserialize)]
@@ -77,11 +83,13 @@ pub struct TechnicalScore {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct TechnicalExplanation {
+    /// Mean return for the same calendar month in completed years.
     pub r: Option<Decimal>,
     pub years: usize,
     pub last_session: Option<NaiveDate>,
     pub close: Option<Decimal>,
     pub sma200: Option<Decimal>,
+    /// Absolute distance from SMA200 as a fraction of that average.
     pub d: Option<Decimal>,
     pub trend_sessions: usize,
 }
@@ -96,8 +104,50 @@ pub enum TechnicalError {
     Arithmetic,
 }
 
-/// Evaluate one instrument without filesystem, network, or database access.
+/// Only sessions before `as_of` affect the result. A stale close still
+/// contributes to the explanation but cannot produce a technical score.
 pub fn score(candles: &[CloseCandle], as_of: NaiveDate) -> Result<TechnicalScore, TechnicalError> {
+    let past = validated_closes(candles, as_of)?;
+    let (mean_return, years) = seasonality(&past, as_of)?;
+    let threshold = Decimal::new(2, 2);
+    let seasonality_points = mean_return.map(|value| {
+        if value > threshold {
+            1
+        } else if value < -threshold {
+            -1
+        } else {
+            0
+        }
+    });
+    let last = past.last();
+    let window = &past[past.len().saturating_sub(SMA_SESSIONS)..];
+    let trend = trend(window)?;
+    let stale = last.is_some_and(|candle| (as_of - candle.date).num_days() > MAX_CANDLE_AGE_DAYS);
+    let technical_score = seasonality_points
+        .filter(|_| !stale)
+        .map(|points| points + trend.points);
+
+    Ok(TechnicalScore {
+        seasonality_points,
+        trend_points: trend.points,
+        technical_score,
+        stale,
+        explanation: TechnicalExplanation {
+            r: mean_return,
+            years,
+            last_session: last.map(|candle| candle.date),
+            close: last.map(|candle| candle.close),
+            sma200: trend.average,
+            d: trend.distance,
+            trend_sessions: window.len(),
+        },
+    })
+}
+
+fn validated_closes(
+    candles: &[CloseCandle],
+    as_of: NaiveDate,
+) -> Result<Vec<&CloseCandle>, TechnicalError> {
     let mut past: Vec<_> = candles
         .iter()
         .filter(|candle| candle.date < as_of)
@@ -116,68 +166,60 @@ pub fn score(candles: &[CloseCandle], as_of: NaiveDate) -> Result<TechnicalScore
         }
     }
 
-    let (r, years) = seasonality(&past, as_of)?;
-    let seasonality_points = r.map(|r| {
-        if r > Decimal::new(2, 2) {
-            1
-        } else if r < Decimal::new(-2, 2) {
-            -1
-        } else {
-            0
-        }
-    });
-    let last = past.last();
-    let window = &past[past.len().saturating_sub(SMA_SESSIONS)..];
-    let mut sma200 = None;
-    let mut d = None;
-    let mut trend_points = 0;
-    if window.len() == SMA_SESSIONS {
-        let sum = window.iter().try_fold(Decimal::ZERO, |sum, candle| {
-            sum.checked_add(candle.close)
-                .ok_or(TechnicalError::Arithmetic)
-        })?;
-        let sma = sum
-            .checked_div(Decimal::from(SMA_SESSIONS as u32))
-            .ok_or(TechnicalError::Arithmetic)?;
-        let close = last.expect("a 200-session window is nonempty").close;
-        let difference = close
-            .checked_sub(sma)
-            .ok_or(TechnicalError::Arithmetic)?
-            .abs();
-        let distance = difference
-            .checked_div(sma)
-            .ok_or(TechnicalError::Arithmetic)?;
-        let band = sma
-            .checked_mul(Decimal::new(3, 2))
-            .ok_or(TechnicalError::Arithmetic)?;
-        // Compare before division so rounding of d cannot move a band boundary.
-        if difference >= band {
-            trend_points = if close > sma { 1 } else { -1 };
-        }
-        sma200 = Some(sma);
-        d = Some(distance);
+    Ok(past)
+}
+
+#[derive(Default)]
+struct Trend {
+    average: Option<Decimal>,
+    distance: Option<Decimal>,
+    points: i8,
+}
+
+fn trend(window: &[&CloseCandle]) -> Result<Trend, TechnicalError> {
+    // A short price history contributes zero points, with no SMA to display.
+    if window.len() < SMA_SESSIONS {
+        return Ok(Trend::default());
     }
-
-    let stale = last.is_some_and(|candle| (as_of - candle.date).num_days() > MAX_CANDLE_AGE_DAYS);
-    let technical_score = seasonality_points
-        .filter(|_| !stale)
-        .map(|points| points + trend_points);
-
-    Ok(TechnicalScore {
-        seasonality_points,
-        trend_points,
-        technical_score,
-        stale,
-        explanation: TechnicalExplanation {
-            r,
-            years,
-            last_session: last.map(|candle| candle.date),
-            close: last.map(|candle| candle.close),
-            sma200,
-            d,
-            trend_sessions: window.len(),
-        },
+    let sum = window.iter().try_fold(Decimal::ZERO, |sum, candle| {
+        sum.checked_add(candle.close)
+            .ok_or(TechnicalError::Arithmetic)
+    })?;
+    let sma = sum
+        .checked_div(Decimal::from(SMA_SESSIONS as u32))
+        .ok_or(TechnicalError::Arithmetic)?;
+    let close = window[SMA_SESSIONS - 1].close;
+    let difference = close
+        .checked_sub(sma)
+        .ok_or(TechnicalError::Arithmetic)?
+        .abs();
+    let distance = difference
+        .checked_div(sma)
+        .ok_or(TechnicalError::Arithmetic)?;
+    let band = sma
+        .checked_mul(Decimal::new(3, 2))
+        .ok_or(TechnicalError::Arithmetic)?;
+    // Compare price differences directly to avoid rounding at the 3% boundary.
+    let points = if difference < band {
+        0
+    } else if close > sma {
+        1
+    } else {
+        -1
+    };
+    Ok(Trend {
+        average: Some(sma),
+        distance: Some(distance),
+        points,
     })
+}
+
+pub(crate) fn previous_month(year: i32, month: u32) -> (i32, u32) {
+    if month == 1 {
+        (year - 1, 12)
+    } else {
+        (year, month - 1)
+    }
 }
 
 fn seasonality(
@@ -190,7 +232,7 @@ fn seasonality(
         .map(|candle| {
             (
                 (candle.date.year(), candle.date.month()),
-                candle.adjusted_close.unwrap_or(candle.close),
+                candle.seasonal_price(),
             )
         })
         .collect();
@@ -200,11 +242,7 @@ fn seasonality(
         if month != as_of.month() || year >= as_of.year() {
             continue;
         }
-        let previous = if month == 1 {
-            (year - 1, 12)
-        } else {
-            (year, month - 1)
-        };
+        let previous = previous_month(year, month);
         let Some(&previous_close) = month_ends.get(&previous) else {
             continue;
         };

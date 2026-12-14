@@ -5,7 +5,9 @@ use regex::Regex;
 use rust_decimal::Decimal;
 use tempfile::NamedTempFile;
 
-use super::{Bank, Quarter, sheets::cost_income};
+use super::{BankId, Quarter, sheets::cost_income};
+
+const CET1_BASE_PCT: Decimal = Decimal::from_parts(45, 0, 0, false, 1);
 
 /// Poppler preserves the whitespace between columns in the PDFs.
 pub(super) fn text(pdf: Vec<u8>) -> Result<String> {
@@ -28,19 +30,26 @@ pub(super) fn text(pdf: Vec<u8>) -> Result<String> {
     Ok(text)
 }
 
-pub(super) fn capital(bank: Bank, quarter: Quarter, capital: &str) -> Result<(Decimal, Decimal)> {
+pub(super) fn capital(bank: BankId, quarter: Quarter, capital: &str) -> Result<(Decimal, Decimal)> {
     let source = capital.replace(['\u{00a0}', '\u{202f}'], " ");
     let result = match bank {
-        Bank::Alior => alior(&source),
-        Bank::Erste => erste(&source, quarter),
-        Bank::MBank => mbank(&source, quarter),
-        Bank::Pekao => pekao(&source),
-        Bank::Pko => pko(&source),
+        BankId::Alior => alior(&source),
+        BankId::Erste => erste(&source, quarter),
+        BankId::MBank => mbank(&source, quarter),
+        BankId::Pekao => pekao(&source),
+        BankId::Pko => pko(&source),
     };
-    let capital = result.with_context(|| format!("reading {} capital figures", bank.code()))?;
-    ensure!(capital.0 > Decimal::ZERO && capital.0 <= Decimal::ONE_HUNDRED);
-    ensure!(capital.1 >= Decimal::new(45, 1) && capital.1 <= Decimal::ONE_HUNDRED);
-    Ok(capital)
+    let (actual, required) =
+        result.with_context(|| format!("reading {} capital figures", bank.code()))?;
+    ensure!(
+        actual > Decimal::ZERO && actual <= Decimal::ONE_HUNDRED,
+        "invalid CET1 ratio"
+    );
+    ensure!(
+        (CET1_BASE_PCT..=Decimal::ONE_HUNDRED).contains(&required),
+        "invalid CET1 requirement"
+    );
+    Ok((actual, required))
 }
 
 static PERCENT: LazyLock<Regex> =
@@ -128,7 +137,11 @@ fn erste(text: &str, quarter: Quarter) -> Result<(Decimal, Decimal)> {
         })
         .and_then(|line| percentages(line).next())
         .context("missing Erste KM1 CET1 Pillar 2 requirement")?;
-    Ok((actual, Decimal::new(45, 1) + buffer + pillar_two))
+    let required = CET1_BASE_PCT
+        .checked_add(buffer)
+        .and_then(|total| total.checked_add(pillar_two))
+        .context("CET1 requirement exceeds Decimal precision")?;
+    Ok((actual, required))
 }
 
 fn mbank(text: &str, quarter: Quarter) -> Result<(Decimal, Decimal)> {
@@ -144,7 +157,12 @@ fn mbank(text: &str, quarter: Quarter) -> Result<(Decimal, Decimal)> {
         .and_then(|line| percentages(line).last());
     let surplus = SURPLUS.captures(text).and_then(|m| decimal(&m[1]));
     if let Some((latest, surplus)) = latest.zip(surplus) {
-        return Ok((latest, latest - surplus));
+        return Ok((
+            latest,
+            latest
+                .checked_sub(surplus)
+                .context("invalid mBank CET1 surplus")?,
+        ));
     }
 
     // In the annual presentation the chart labels are printed without an
@@ -159,13 +177,12 @@ fn mbank(text: &str, quarter: Quarter) -> Result<(Decimal, Decimal)> {
                     && page.contains(&format!("12/{:02}", quarter.year % 100))
             })
             .context("missing mBank annual CET1 chart")?;
-        let values = page
+        let (_, chart) = page
             .split_once("wskaźnik CET1")
-            .unwrap()
-            .1
+            .context("missing CET1 heading")?;
+        let (values, _) = chart
             .split_once("minimalny")
-            .unwrap()
-            .0;
+            .context("missing minimum after CET1 heading")?;
         let values: Vec<_> = percentages(values).collect();
         if let [.., actual, required] = values.as_slice() {
             return Ok((*actual, *required));
@@ -176,14 +193,18 @@ fn mbank(text: &str, quarter: Quarter) -> Result<(Decimal, Decimal)> {
 
 fn pekao(text: &str) -> Result<(Decimal, Decimal)> {
     static ACTUAL: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
-        r"(?is)Bank Pekao S\.A\. Group total capital ratio amounted to [\d.,]+% and common equity Tier I (?:capital )?ratio\s+amounted\s+to\s+([\d.,]+)\s*%"
-    ).unwrap()
+        Regex::new(concat!(
+            r"(?is)Bank Pekao S\.A\. Group total capital ratio amounted to [\d.,]+% ",
+            r"and common equity Tier I (?:capital )?ratio\s+amounted\s+to\s+([\d.,]+)\s*%",
+        ))
+        .expect("Pekao CET1 ratio pattern")
     });
     static REQUIREMENT: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
-        r"(?im)Common Equity Tier(?: I)?(?: capital ratio)?\s*\(CET\s*1\) in amount of\s+([\d.,]+)\s*%"
-    ).unwrap()
+        Regex::new(concat!(
+            r"(?im)Common Equity Tier(?: I)?(?: capital ratio)?\s*",
+            r"\(CET\s*1\) in amount of\s+([\d.,]+)\s*%",
+        ))
+        .expect("Pekao CET1 requirement pattern")
     });
     let actual = ACTUAL
         .captures(text)
@@ -192,7 +213,7 @@ fn pekao(text: &str) -> Result<(Decimal, Decimal)> {
     let required = REQUIREMENT
         .captures_iter(text)
         .filter_map(|m| decimal(&m[1]))
-        .find(|value| *value > Decimal::new(45, 1))
+        .find(|value| *value > CET1_BASE_PCT)
         .context("missing Pekao minimum CET1 including buffers")?;
     Ok((actual, required))
 }
@@ -230,7 +251,8 @@ fn buffered_minimum(formula: &str, registered: &[&str]) -> Result<Decimal> {
     let parts = formula
         .strip_prefix('+')
         .context("missing additions to the CRR minimum")?;
-    let mut sum = Decimal::new(45, 1);
+    // Keep the published buffers but use the CET1 base instead of the Tier 1 base.
+    let mut sum = CET1_BASE_PCT;
     let mut conservation = false;
     for term in parts.split('+') {
         ensure!(
@@ -238,9 +260,12 @@ fn buffered_minimum(formula: &str, registered: &[&str]) -> Result<Decimal> {
             "unrecognized capital buffer {term}"
         );
         conservation |= term.contains(registered[0]);
-        sum += percentages(term)
+        let buffer = percentages(term)
             .next()
             .context("missing capital buffer percentage")?;
+        sum = sum
+            .checked_add(buffer)
+            .context("capital buffer exceeds Decimal precision")?;
     }
     ensure!(conservation, "capital conservation buffer not found");
     Ok(sum)
@@ -255,7 +280,14 @@ pub(super) fn erste_cost_income(current: &str, prior: Option<&str>) -> Result<De
     };
     let (costs, income) = amounts(current)?;
     let (previous_costs, previous_income) = prior.map(amounts).transpose()?.unwrap_or_default();
-    cost_income(costs - previous_costs, income - previous_income).map(|ratio| ratio.round_dp(6))
+    // Erste reports year-to-date amounts. Subtract the prior quarter before dividing.
+    let costs = costs
+        .checked_sub(previous_costs)
+        .context("invalid quarterly costs")?;
+    let income = income
+        .checked_sub(previous_income)
+        .context("invalid quarterly income")?;
+    cost_income(costs, income).map(|ratio| ratio.round_dp(6))
 }
 
 fn erste_amount(text: &str, label: &str) -> Result<Decimal> {

@@ -49,29 +49,23 @@ pub fn parse_document(raw: &RawDocument) -> Result<FundamentalSnapshot, ParseErr
     })
 }
 
-/// Parse one GPW/Notoria report without network or filesystem access.
+/// Require exactly one financial table. Conflicting rows are rejected rather than overwritten.
 pub fn parse_fundamentals(html: &str) -> Result<Fundamentals, ParseError> {
     let document = Html::parse_document(html);
     let tables = Selector::parse("table").expect("static selector");
     let rows = Selector::parse("tr").expect("static selector");
     let cells = Selector::parse("th, td").expect("static selector");
-    let mut financial_table = None;
-    for table in document.select(&tables) {
-        for row in table.select(&rows) {
-            let Some(first_cell) = row.select(&cells).next() else {
-                continue;
-            };
-            if field_name(&text(first_cell)).is_none() {
-                continue;
-            }
-            if financial_table.is_some() {
-                return Err(ParseError::MultipleTables);
-            }
-            financial_table = Some(table);
-            break;
-        }
+    let mut financial_tables = document.select(&tables).filter(|table| {
+        table.select(&rows).any(|row| {
+            row.select(&cells)
+                .next()
+                .is_some_and(|cell| field_name(&text(cell)).is_some())
+        })
+    });
+    let table = financial_tables.next().ok_or(ParseError::MissingTable)?;
+    if financial_tables.next().is_some() {
+        return Err(ParseError::MultipleTables);
     }
-    let table = financial_table.ok_or(ParseError::MissingTable)?;
 
     let report_period = report_period(&document)?;
     let metadata = text(document.root_element());

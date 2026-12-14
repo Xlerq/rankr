@@ -10,8 +10,7 @@ use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Utc};
 
 use crate::{
-    archive::{SkippedFile, latest_by_company},
-    company_archive::read_json,
+    archive::{SkippedFile, latest_by_company, read_json},
     history::{YahooSymbolMap, parse_history_document},
     model::{
         DailyPriceHistory, FundamentalSnapshot, Instrument, RawDocument, is_placeholder_candle,
@@ -91,7 +90,7 @@ pub(crate) struct SavedHistory {
 
 impl SavedHistory {
     pub fn full_fetch_day(&self) -> Option<chrono::NaiveDate> {
-        // Older versions also stored a fetch date for incremental responses.
+        // Only a full fetch (period1=0) covers revisions of earlier sessions.
         let url = reqwest::Url::parse(&self.history.source_url).ok()?;
         url.query_pairs()
             .any(|(key, value)| key == "period1" && value == "0")
@@ -131,7 +130,7 @@ fn latest_archives<T>(
 
 fn read_history(path: &Path) -> Result<DailyPriceHistory> {
     let mut history: DailyPriceHistory = read_json(path)?;
-    // Compare coverage using actual sessions from legacy archives.
+    // A placeholder in an older file does not count as a session we could lose.
     history.candles.retain(|candle| {
         !is_placeholder_candle(
             [candle.open, candle.high, candle.low, candle.close].map(Some),
@@ -139,6 +138,35 @@ fn read_history(path: &Path) -> Result<DailyPriceHistory> {
         )
     });
     Ok(history)
+}
+
+fn preserve_sessions(history: &mut DailyPriceHistory, previous: &DailyPriceHistory) -> Result<()> {
+    // The parser returns sorted candles. Keep valid Yahoo prices on known PZU gaps.
+    let mut missing = Vec::new();
+    for candle in &previous.candles {
+        if history
+            .candles
+            .binary_search_by_key(&candle.date, |new| new.date)
+            .is_ok()
+        {
+            continue;
+        }
+        ensure!(
+            history.instrument.code == "PZU"
+                && history.currency == "PLN"
+                && previous.currency == "PLN"
+                && verified_pzu_candles()
+                    .binary_search_by_key(&candle.date, |repair| repair.date)
+                    .is_ok(),
+            "full Yahoo response is missing previously saved sessions"
+        );
+        missing.push(candle.clone());
+    }
+    if !missing.is_empty() {
+        history.candles.extend(missing);
+        history.candles.sort_unstable_by_key(|candle| candle.date);
+    }
+    Ok(())
 }
 
 pub(crate) async fn collect_history(
@@ -164,34 +192,7 @@ pub(crate) async fn collect_history(
         .map_err(anyhow::Error::new)
         .and_then(|mut history| {
             if let Some(saved) = &saved {
-                let missing: Vec<_> = saved
-                    .history
-                    .candles
-                    .iter()
-                    .filter(|candle| {
-                        history
-                            .candles
-                            .binary_search_by_key(&candle.date, |new| new.date)
-                            .is_err()
-                    })
-                    .collect();
-                if !missing.is_empty() {
-                    // Keep original Yahoo candles for the dates affected by the verified feed issue.
-                    ensure!(
-                        instrument.code == "PZU"
-                            && history.currency == "PLN"
-                            && saved.history.currency == "PLN",
-                        "full Yahoo response is missing previously saved sessions"
-                    );
-                    ensure!(
-                        missing.iter().all(|candle| verified_pzu_candles()
-                            .binary_search_by_key(&candle.date, |repair| repair.date)
-                            .is_ok()),
-                        "full Yahoo response is missing previously saved sessions"
-                    );
-                    history.candles.extend(missing.into_iter().cloned());
-                    history.candles.sort_unstable_by_key(|candle| candle.date);
-                }
+                preserve_sessions(&mut history, &saved.history)?;
             }
             Ok(history)
         });

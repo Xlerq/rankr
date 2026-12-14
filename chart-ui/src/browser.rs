@@ -53,6 +53,7 @@ fn listen<E: JsCast + 'static>(
         handler.as_ref().unchecked_ref(),
         &options,
     )?;
+    // Each listener lives for the lifetime of this server-rendered page.
     handler.forget();
     Ok(())
 }

@@ -3,21 +3,22 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     env,
-    fs::File,
-    io::{BufReader, stdout},
+    io::stdout,
     path::Path,
 };
 
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Months, NaiveDate, Utc};
 use rankr::{
-    archive::find_files,
-    model::{DailyCandle, DailyPriceHistory},
-    price_repairs::verified_pzu_candles,
+    archive::find_files, model::DailyCandle, price_repairs::verified_pzu_candles,
     ranking::SCORING_VERSION,
 };
 use rust_decimal::Decimal;
 use serde::Deserialize;
+
+#[path = "validation/archive.rs"]
+mod archive;
+use archive::{Histories, histories, read};
 
 #[derive(Deserialize)]
 struct Snapshot {
@@ -35,57 +36,48 @@ struct Score {
 
 type Prices = BTreeMap<String, BTreeMap<NaiveDate, Decimal>>;
 
-fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
-    let file = File::open(path)?;
-    serde_json::from_reader(BufReader::new(file))
-        .with_context(|| format!("reading {}", path.display()))
+fn reconstructed_rankings(cutoff: NaiveDate) -> Result<BTreeMap<NaiveDate, Snapshot>> {
+    let mut daily = BTreeMap::new();
+    #[derive(Deserialize)]
+    struct History {
+        scoring_version: String,
+        through: NaiveDate,
+        rankings: Vec<Snapshot>,
+    }
+    let history: History =
+        serde_json::from_str(include_str!("../../data/recalculated_scores.json"))?;
+    ensure!(
+        history.scoring_version == SCORING_VERSION,
+        "incompatible score history"
+    );
+    let instruments = rankr::history::YahooSymbolMap::bundled()?.instruments();
+    let basket: BTreeSet<_> = instruments
+        .iter()
+        .map(|instrument| instrument.code.as_str())
+        .collect();
+    for day in history.rankings {
+        if day.as_of > cutoff.min(history.through) {
+            continue;
+        }
+        // Require a complete basket before checking price availability.
+        let codes: BTreeSet<_> = day
+            .rows
+            .iter()
+            .filter(|r| r.final_score.is_some())
+            .map(|r| r.code.as_str())
+            .collect();
+        if day.rows.len() == basket.len() && codes == basket {
+            ensure!(
+                daily.insert(day.as_of, day).is_none(),
+                "duplicate ranking date"
+            );
+        }
+    }
+    Ok(daily)
 }
 
-fn rankings(
-    root: &Path,
-    reconstructed: bool,
-    cutoff: NaiveDate,
-) -> Result<BTreeMap<NaiveDate, Snapshot>> {
+fn recorded_rankings(root: &Path, cutoff: NaiveDate) -> Result<BTreeMap<NaiveDate, Snapshot>> {
     let mut daily = BTreeMap::<NaiveDate, Snapshot>::new();
-    if reconstructed {
-        #[derive(Deserialize)]
-        struct History {
-            scoring_version: String,
-            through: NaiveDate,
-            rankings: Vec<Snapshot>,
-        }
-        let history: History =
-            serde_json::from_str(include_str!("../../data/recalculated_scores.json"))?;
-        ensure!(
-            history.scoring_version == SCORING_VERSION,
-            "incompatible score history"
-        );
-        let basket = rankr::history::YahooSymbolMap::bundled()?.instruments();
-        for day in history.rankings {
-            if day.as_of > cutoff.min(history.through) {
-                continue;
-            }
-            // Require a complete basket before checking price availability.
-            let codes: BTreeSet<_> = day
-                .rows
-                .iter()
-                .filter(|r| r.final_score.is_some())
-                .map(|r| r.code.as_str())
-                .collect();
-            if codes.len() == basket.len()
-                && day.rows.len() == basket.len()
-                && basket
-                    .iter()
-                    .all(|instrument| codes.contains(instrument.code.as_str()))
-            {
-                ensure!(
-                    daily.insert(day.as_of, day).is_none(),
-                    "duplicate ranking date"
-                );
-            }
-        }
-        return Ok(daily);
-    }
     let mut skipped = Vec::new();
     for path in find_files(root, "ranking.json", &mut skipped)? {
         let snapshot: Snapshot = read(&path)?;
@@ -108,26 +100,6 @@ fn rankings(
         "ranking archive was not read completely"
     );
     Ok(daily)
-}
-
-type Histories = BTreeMap<String, DailyPriceHistory>;
-
-fn histories(root: &Path, codes: &BTreeSet<&str>) -> Result<Histories> {
-    let mut histories = BTreeMap::<String, DailyPriceHistory>::new();
-    let mut skipped = Vec::new();
-    for path in find_files(root, "history.json", &mut skipped)? {
-        let history: DailyPriceHistory = read(&path)?;
-        let code = history.instrument.code.as_str();
-        if codes.contains(code)
-            && histories
-                .get(code)
-                .is_none_or(|old| history.fetched_at > old.fetched_at)
-        {
-            histories.insert(code.into(), history);
-        }
-    }
-    ensure!(skipped.is_empty(), "price archive was not read completely");
-    Ok(histories)
 }
 
 fn prices(histories: &Histories, cutoff: NaiveDate, adjusted: bool, repair: bool) -> Prices {
@@ -185,34 +157,58 @@ struct Observation {
 }
 
 fn momentum_dates(sessions: &[NaiveDate], as_of: NaiveDate) -> Option<[NaiveDate; 2]> {
+    // A 20-session return needs 21 closes, all strictly before the ranking date.
     let before = sessions.partition_point(|date| *date < as_of);
     Some([sessions[before.checked_sub(21)?], sessions[before - 1]])
 }
 
-fn sample(
-    rows: &[Score],
-    prices: &Prices,
-    sessions: &[NaiveDate],
-    as_of: NaiveDate,
-    entry: NaiveDate,
-    exit: NaiveDate,
-) -> Vec<Observation> {
-    let Some([start, end]) = momentum_dates(sessions, as_of) else {
-        return Vec::new();
-    };
-    rows.iter()
-        .filter_map(|row| {
-            let score = row.final_score?;
-            let series = prices.get(&row.code)?;
-            let momentum = series.get(&end)? / series.get(&start)? - Decimal::ONE;
-            let later_return = series.get(&exit)? / series.get(&entry)? - Decimal::ONE;
-            Some(Observation {
-                score,
-                momentum,
-                later_return,
+struct Window {
+    horizon: Horizon,
+    momentum: Option<[NaiveDate; 2]>,
+    entry: Option<NaiveDate>,
+    exit: Option<NaiveDate>,
+    shared_returns: Option<usize>,
+}
+
+impl Window {
+    fn sample(&self, rows: &[Score], prices: &Prices) -> Vec<Observation> {
+        let (Some([start, end]), Some(entry), Some(exit)) = (self.momentum, self.entry, self.exit)
+        else {
+            return Vec::new();
+        };
+        rows.iter()
+            .filter_map(|row| {
+                let score = row.final_score?;
+                let series = prices.get(&row.code)?;
+                let momentum = series.get(&end)? / series.get(&start)? - Decimal::ONE;
+                let later_return = series.get(&exit)? / series.get(&entry)? - Decimal::ONE;
+                Some(Observation {
+                    score,
+                    momentum,
+                    later_return,
+                })
             })
-        })
-        .collect()
+            .collect()
+    }
+
+    fn missing_prices(&self, rows: &[Score], prices: &Prices) -> String {
+        let dates = self
+            .momentum
+            .into_iter()
+            .flatten()
+            .chain(self.entry)
+            .chain(self.exit);
+        let mut missing = Vec::new();
+        for row in rows.iter().filter(|row| row.final_score.is_some()) {
+            let series = prices.get(&row.code);
+            for date in dates.clone() {
+                if series.is_none_or(|series| !series.contains_key(&date)) {
+                    missing.push(format!("{}@{date}", row.code));
+                }
+            }
+        }
+        missing.join("|")
+    }
 }
 
 fn ranks<T: Ord>(values: &[T]) -> Vec<f64> {
@@ -223,6 +219,7 @@ fn ranks<T: Ord>(values: &[T]) -> Vec<f64> {
     while start < ordered.len() {
         let end = start
             + ordered[start..].partition_point(|&index| values[index] == values[ordered[start]]);
+        // Tied observations share the mean of their one-based ranks.
         let rank = (start + 1 + end) as f64 / 2.0;
         for &index in &ordered[start..end] {
             ranks[index] = rank;
@@ -257,6 +254,7 @@ fn quartile_spread<T: Ord>(values: &[T], returns: &[Decimal]) -> Option<Decimal>
     let size = values.len().div_ceil(4);
     let low = ordered[size - 1];
     let high = ordered[values.len() - size];
+    // Include ties at both cutoffs, but never compare overlapping groups.
     if low >= high {
         return None;
     }
@@ -272,6 +270,107 @@ fn quartile_spread<T: Ord>(values: &[T], returns: &[Decimal]) -> Option<Decimal>
         sum / Decimal::from(count)
     };
     Some((mean(&|value| value >= high) - mean(&|value| value <= low)) * Decimal::ONE_HUNDRED)
+}
+
+fn csv_header(compare: bool) -> Vec<&'static str> {
+    let mut header = vec![
+        "source",
+        "as_of",
+        "computed_at",
+        "horizon",
+        "entry",
+        "exit",
+        "status",
+        "complete_scores",
+        "companies",
+        "score_spearman",
+        "momentum20_spearman",
+        "score_quartile_pp",
+        "momentum20_quartile_pp",
+    ];
+    if compare {
+        header.extend([
+            "prices",
+            "delta_spearman",
+            "delta_quartile_pp",
+            "shared_returns",
+            "momentum_start",
+            "momentum_end",
+            "missing_prices",
+        ]);
+    }
+    header
+}
+
+impl Window {
+    fn record(
+        &self,
+        snapshot: &Snapshot,
+        prices: &Prices,
+        complete: usize,
+        reconstructed: bool,
+        variant: Option<&str>,
+    ) -> Vec<String> {
+        let display =
+            |value: Option<f64>| value.map(|value| format!("{value:.6}")).unwrap_or_default();
+        let percentage = |value: Option<Decimal>| {
+            value
+                .map(|value| value.round_dp(6).to_string())
+                .unwrap_or_default()
+        };
+        let observations = self.sample(&snapshot.rows, prices);
+        let score: Vec<_> = observations.iter().map(|row| row.score).collect();
+        let momentum: Vec<_> = observations.iter().map(|row| row.momentum).collect();
+        let returns: Vec<_> = observations.iter().map(|row| row.later_return).collect();
+        let status = if self.exit.is_none() {
+            "pending"
+        } else if observations.len() < 3 {
+            "insufficient_prices"
+        } else {
+            "measured"
+        };
+        let rho = spearman(&score, &returns);
+        let baseline_rho = spearman(&momentum, &returns);
+        let spread = quartile_spread(&score, &returns);
+        let baseline_spread = quartile_spread(&momentum, &returns);
+        let mut record = vec![
+            if reconstructed {
+                "reconstructed"
+            } else {
+                "recorded"
+            }
+            .into(),
+            snapshot.as_of.to_string(),
+            snapshot
+                .computed_at
+                .map(|time| time.to_rfc3339())
+                .unwrap_or_default(),
+            self.horizon.label().into(),
+            self.entry.map(|day| day.to_string()).unwrap_or_default(),
+            self.exit.map(|day| day.to_string()).unwrap_or_default(),
+            status.into(),
+            complete.to_string(),
+            observations.len().to_string(),
+            display(rho),
+            display(baseline_rho),
+            percentage(spread),
+            percentage(baseline_spread),
+        ];
+        if let Some(variant) = variant {
+            record.extend([
+                variant.to_string(),
+                display(rho.zip(baseline_rho).map(|(a, b)| a - b)),
+                percentage(spread.zip(baseline_spread).map(|(a, b)| a - b)),
+                self.shared_returns
+                    .map(|n| n.to_string())
+                    .unwrap_or_default(),
+                self.momentum.map(|d| d[0].to_string()).unwrap_or_default(),
+                self.momentum.map(|d| d[1].to_string()).unwrap_or_default(),
+                self.missing_prices(&snapshot.rows, prices),
+            ]);
+        }
+        record
+    }
 }
 
 fn main() -> Result<()> {
@@ -297,7 +396,11 @@ fn evaluate(
     compare: bool,
     writer: impl std::io::Write,
 ) -> Result<()> {
-    let rankings = rankings(root, reconstructed, cutoff)?;
+    let rankings = if reconstructed {
+        reconstructed_rankings(cutoff)?
+    } else {
+        recorded_rankings(root, cutoff)?
+    };
     let codes = rankings
         .values()
         .flat_map(|snapshot| snapshot.rows.iter().map(|row| row.code.as_str()))
@@ -310,49 +413,20 @@ fn evaluate(
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    let display = |value: Option<f64>| value.map(|value| format!("{value:.6}")).unwrap_or_default();
-    let percentage = |value: Option<Decimal>| {
-        value
-            .map(|value| value.round_dp(6).to_string())
-            .unwrap_or_default()
-    };
     let mut output = csv::Writer::from_writer(writer);
-    let mut header = vec![
-        "source",
-        "as_of",
-        "computed_at",
-        "horizon",
-        "entry",
-        "exit",
-        "status",
-        "complete_scores",
-        "companies",
-        "score_spearman",
-        "momentum20_spearman",
-        "score_quartile_pp",
-        "momentum20_quartile_pp",
-    ];
     let mut variants = vec![("adjusted", baseline)];
     if compare {
-        header.extend([
-            "prices",
-            "delta_spearman",
-            "delta_quartile_pp",
-            "shared_returns",
-            "momentum_start",
-            "momentum_end",
-            "missing_prices",
-        ]);
         variants.extend([
             ("adjusted_pzu", prices(&histories, cutoff, true, true)),
             ("close", prices(&histories, cutoff, false, false)),
             ("close_pzu", prices(&histories, cutoff, false, true)),
         ]);
     }
-    output.write_record(header)?;
+    output.write_record(csv_header(compare))?;
     let mut previous_exit = [None; 2];
     for (day, snapshot) in rankings {
         let entry = sessions.partition_point(|date| *date <= day);
+        let momentum = momentum_dates(&sessions, day);
         let complete = snapshot
             .rows
             .iter()
@@ -368,76 +442,21 @@ fn evaluate(
             }
             let overlap = previous_exit[idx].map(|i: usize| i.saturating_sub(entry));
             previous_exit[idx] = end.map(|day| sessions.partition_point(|d| *d < day));
+            let window = Window {
+                horizon,
+                momentum,
+                entry: sessions.get(entry).copied(),
+                exit: end,
+                shared_returns: overlap,
+            };
             for (variant, prices) in &variants {
-                let observations = end.map_or_else(Vec::new, |end| {
-                    sample(&snapshot.rows, prices, &sessions, day, sessions[entry], end)
-                });
-                let score: Vec<_> = observations.iter().map(|row| row.score).collect();
-                let momentum: Vec<_> = observations.iter().map(|row| row.momentum).collect();
-                let returns: Vec<_> = observations.iter().map(|row| row.later_return).collect();
-                let entry_day = sessions.get(entry);
-                let status = if end.is_none() {
-                    "pending"
-                } else if observations.len() < 3 {
-                    "insufficient_prices"
-                } else {
-                    "measured"
-                };
-                let rho = spearman(&score, &returns);
-                let baseline_rho = spearman(&momentum, &returns);
-                let spread = quartile_spread(&score, &returns);
-                let baseline_spread = quartile_spread(&momentum, &returns);
-                let mut record = vec![
-                    if reconstructed {
-                        "reconstructed"
-                    } else {
-                        "recorded"
-                    }
-                    .into(),
-                    day.to_string(),
-                    snapshot
-                        .computed_at
-                        .map(|time| time.to_rfc3339())
-                        .unwrap_or_default(),
-                    horizon.label().into(),
-                    entry_day.map(ToString::to_string).unwrap_or_default(),
-                    end.map(|day| day.to_string()).unwrap_or_default(),
-                    status.into(),
-                    complete.to_string(),
-                    observations.len().to_string(),
-                    display(rho),
-                    display(baseline_rho),
-                    percentage(spread),
-                    percentage(baseline_spread),
-                ];
-                if compare {
-                    let dates = momentum_dates(&sessions, day);
-                    let mut missing = Vec::new();
-                    for row in snapshot.rows.iter().filter(|r| r.final_score.is_some()) {
-                        for date in dates
-                            .into_iter()
-                            .flatten()
-                            .chain(entry_day.copied())
-                            .chain(end)
-                        {
-                            if !prices
-                                .get(&row.code)
-                                .is_some_and(|series| series.contains_key(&date))
-                            {
-                                missing.push(format!("{}@{date}", row.code));
-                            }
-                        }
-                    }
-                    record.extend([
-                        variant.to_string(),
-                        display(rho.zip(baseline_rho).map(|(a, b)| a - b)),
-                        percentage(spread.zip(baseline_spread).map(|(a, b)| a - b)),
-                        overlap.map(|n| n.to_string()).unwrap_or_default(),
-                        dates.map(|d| d[0].to_string()).unwrap_or_default(),
-                        dates.map(|d| d[1].to_string()).unwrap_or_default(),
-                        missing.join("|"),
-                    ]);
-                }
+                let record = window.record(
+                    &snapshot,
+                    prices,
+                    complete,
+                    reconstructed,
+                    compare.then_some(*variant),
+                );
                 output.write_record(record)?;
             }
         }
@@ -484,7 +503,7 @@ mod tests {
             });
             std::fs::write(folder.join("ranking.json"), snapshot.to_string())?;
         }
-        let daily = rankings(root.path(), false, cutoff)?;
+        let daily = recorded_rankings(root.path(), cutoff)?;
         assert_eq!(daily.len(), 1);
         assert_eq!(daily[&cutoff].rows[0].final_score, Some(2));
         Ok(())

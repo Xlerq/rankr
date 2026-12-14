@@ -1,18 +1,14 @@
-//! Offline combination of the existing three family scores.
+//! Rank complete scores first, followed by provisional scores and missing results.
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 
 use crate::{
-    archive::SkippedFile,
-    company_archive::{ArchiveIndex, read_json},
-    gics_norms::FROZEN_ON,
-    history::CALIBRATION_ONLY_CODES,
-    model::ShortsSnapshot,
-    scorecard, sentiment, storage,
+    archive::SkippedFile, company_archive::ArchiveIndex, gics_norms::FROZEN_ON,
+    history::CALIBRATION_ONLY_CODES, scorecard, storage,
 };
 
 /// Increment when scoring formulas, observation periods, thresholds or family weights change.
@@ -118,41 +114,4 @@ pub(crate) fn combine_scores(
     sentiment: Option<i8>,
 ) -> Option<i8> {
     Some(fundamental? + technical? + sentiment?)
-}
-
-/// Select the latest observation from each of the two scoring weeks.
-pub(crate) fn shorts_pair(
-    shorts: &[ShortsSnapshot],
-    as_of: NaiveDate,
-) -> (Option<ShortsSnapshot>, Option<ShortsSnapshot>) {
-    let (newer, older) = sentiment::weekly_pair(shorts.iter(), as_of);
-    (newer.cloned(), older.cloned())
-}
-
-/// Newest first, resolving equal fetch timestamps by lexical path.
-pub(crate) fn read_shorts_files(
-    files: &[PathBuf],
-    code: &str,
-    skipped: &mut Vec<SkippedFile>,
-) -> Vec<ShortsSnapshot> {
-    let mut snapshots = Vec::new();
-    for path in files {
-        let parsed = (|| {
-            let snapshot: ShortsSnapshot = read_json(path).context("invalid shorts JSON")?;
-            ensure!(
-                snapshot.code == code && !snapshot.isin.trim().is_empty(),
-                "unexpected company code or missing ISIN in shorts snapshot"
-            );
-            Ok::<_, anyhow::Error>(snapshot)
-        })();
-        match parsed {
-            Ok(snapshot) => snapshots.push(snapshot),
-            Err(error) => skipped.push(SkippedFile {
-                source_file: path.clone(),
-                reason: format!("{error:#}"),
-            }),
-        }
-    }
-    snapshots.sort_by_key(|snapshot| std::cmp::Reverse(snapshot.fetched_at));
-    snapshots
 }

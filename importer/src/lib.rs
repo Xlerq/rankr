@@ -1,5 +1,4 @@
-//! Fetching, pure parsing, and JSON persistence are independent modules.
-//! The rankr program refreshes these data sources before starting its local page.
+//! Collect WIG20 market data, score companies and serve the local dashboard.
 
 pub mod archive;
 mod bank_collect;

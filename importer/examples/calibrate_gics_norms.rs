@@ -172,6 +172,14 @@ fn observations() -> Result<Observations> {
         }
     }
 
+    add_bank_observations(&mut groups, &mut seen)?;
+    Ok(groups)
+}
+
+fn add_bank_observations(
+    groups: &mut Observations,
+    seen: &mut BTreeSet<(u16, String, NaiveDate)>,
+) -> Result<()> {
     let mut banks = csv::Reader::from_reader(
         include_bytes!("../../research/gics-norms/bank_observations.csv").as_slice(),
     );
@@ -211,7 +219,7 @@ fn observations() -> Result<Observations> {
         }
     }
 
-    Ok(groups)
+    Ok(())
 }
 
 fn calibrate(
@@ -235,7 +243,7 @@ fn calibrate(
     means.sort_unstable();
     let middle = means.len() / 2;
     let median = (means[(means.len() - 1) / 2] + means[middle]) / Decimal::TWO;
-    let spread = means.last().unwrap() - means.first().unwrap();
+    let spread = means[means.len() - 1] - means[0];
     let precision = if group == 4010 { 2 } else { 4 };
     let median = median.round_dp(precision);
     let minimum = match metric {
@@ -246,7 +254,7 @@ fn calibrate(
         "roe" => Decimal::TWO,
         "cet1_headroom" => Decimal::ONE,
         "cost_income" => Decimal::from(3),
-        _ => unreachable!(),
+        _ => anyhow::bail!("unknown metric {metric} in group {group}"),
     };
     let half_width = minimum.max(median.abs() / Decimal::TEN);
     Ok((Benchmark { median, half_width }, spread.round_dp(precision)))
@@ -272,8 +280,8 @@ fn main() -> Result<()> {
             .flatten()
             .map(|(date, _)| *date)
             .collect();
-        let start = *periods.first().unwrap();
-        let end = *periods.last().unwrap();
+        let start = *periods.first().context("missing observation dates")?;
+        let end = *periods.last().context("missing observation dates")?;
         ensure!(
             start.year() < end.year(),
             "insufficient years for {group} / {metric}"

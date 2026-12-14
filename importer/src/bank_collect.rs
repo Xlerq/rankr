@@ -4,12 +4,11 @@ mod documents;
 mod sheets;
 mod statements;
 
-use std::{io::Write, path::Path};
+use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
 use chrono::{Datelike, NaiveDate};
 use reqwest::Client;
-use tempfile::NamedTempFile;
 use tokio::task::JoinSet;
 
 use crate::{
@@ -18,7 +17,7 @@ use crate::{
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Bank {
+enum BankId {
     Alior,
     Erste,
     MBank,
@@ -26,7 +25,7 @@ enum Bank {
     Pko,
 }
 
-impl Bank {
+impl BankId {
     const ALL: [Self; 5] = [
         Self::Alior,
         Self::Erste,
@@ -77,9 +76,8 @@ impl Quarter {
     }
 }
 
-fn pending(reports: &BankReports, bank: Bank, today: NaiveDate) -> Vec<Quarter> {
-    // Older quarters are bundled for score history. Collect subsequent periods in
-    // order, including missed quarters when the application was offline.
+fn pending(reports: &BankReports, bank: BankId, today: NaiveDate) -> Vec<Quarter> {
+    // The bundled reports cover all quarters through Q3 2026.
     let first = Quarter {
         year: 2026,
         number: 4,
@@ -95,7 +93,7 @@ pub(super) async fn refresh(directory: &Path, today: NaiveDate) -> Result<()> {
     let reports = BankReports::load(directory, gics_map()?)?;
     let client = crate::http::client()?;
     let mut jobs = JoinSet::new();
-    for bank in Bank::ALL {
+    for bank in BankId::ALL {
         let quarters = pending(&reports, bank, today);
         if quarters.is_empty() {
             continue;
@@ -104,30 +102,13 @@ pub(super) async fn refresh(directory: &Path, today: NaiveDate) -> Result<()> {
         let directory = directory.to_owned();
         jobs.spawn(async move {
             for quarter in quarters {
-                match fetch_report(&client, bank, quarter, today).await {
-                    Ok(Some(report)) => match save(&directory, &report) {
-                        Ok(true) => eprintln!(
-                            "{}: saved bank fundamentals for {}",
-                            bank.code(),
-                            quarter.end()
-                        ),
-                        Ok(false) => {}
-                        Err(error) => {
-                            eprintln!("{}: bank fundamentals archive: {error:#}", bank.code())
-                        }
-                    },
-                    Ok(None) => eprintln!(
-                        "{}: no complete bank report for {}",
+                if let Err(error) = collect_quarter(&client, &directory, bank, quarter, today).await
+                {
+                    eprintln!(
+                        "{}: bank fundamentals for {}: {error:#}",
                         bank.code(),
                         quarter.end()
-                    ),
-                    Err(error) => {
-                        eprintln!(
-                            "{}: bank fundamentals for {}: {error:#}",
-                            bank.code(),
-                            quarter.end()
-                        );
-                    }
+                    );
                 }
             }
         });
@@ -138,9 +119,34 @@ pub(super) async fn refresh(directory: &Path, today: NaiveDate) -> Result<()> {
     Ok(())
 }
 
+async fn collect_quarter(
+    client: &Client,
+    directory: &Path,
+    bank: BankId,
+    quarter: Quarter,
+    today: NaiveDate,
+) -> Result<()> {
+    let Some(report) = fetch_report(client, bank, quarter, today).await? else {
+        eprintln!(
+            "{}: no complete bank report for {}",
+            bank.code(),
+            quarter.end()
+        );
+        return Ok(());
+    };
+    if save(directory, &report).context("bank fundamentals archive")? {
+        eprintln!(
+            "{}: saved bank fundamentals for {}",
+            bank.code(),
+            quarter.end()
+        );
+    }
+    Ok(())
+}
+
 async fn fetch_report(
     client: &Client,
-    bank: Bank,
+    bank: BankId,
     quarter: Quarter,
     today: NaiveDate,
 ) -> Result<Option<BankReport>> {
@@ -159,7 +165,7 @@ async fn fetch_report(
         let ratio_text = ratios.map(statements::text).transpose()?;
         let capital_text = capital.map(statements::text).transpose()?;
         let prior_text = prior.map(statements::text).transpose()?;
-        let capital = statements::capital(
+        let (cet1_pct, required_cet1_pct) = statements::capital(
             bank,
             quarter,
             capital_text
@@ -186,11 +192,11 @@ async fn fetch_report(
             equity_pln_m: data.equity_pln_m,
             equity_year_ago_pln_m: data.equity_year_ago_pln_m,
             npl_pct: data.npl_pct,
-            cet1_pct: capital.0,
-            required_cet1_pct: capital.1,
+            cet1_pct,
+            required_cet1_pct,
             cost_income_pct,
             financial_source: sources.financial.to_string(),
-            ratio_source: if bank == Bank::Erste {
+            ratio_source: if bank == BankId::Erste {
                 sources
                     .ratios
                     .as_ref()
@@ -203,7 +209,7 @@ async fn fetch_report(
                 .capital
                 .as_ref()
                 .or(sources.ratios.as_ref())
-                .unwrap()
+                .context("missing capital source")?
                 .to_string(),
         };
         ensure!(report.npl_pct <= rust_decimal::Decimal::ONE_HUNDRED);
@@ -218,10 +224,7 @@ fn save(directory: &Path, report: &BankReport) -> Result<bool> {
     let archive = directory.join(REPORT_ARCHIVE);
     std::fs::create_dir_all(&archive)?;
     let path = archive.join(format!("{}_{}.json", report.quarter_end, report.code));
-    let mut file = NamedTempFile::new_in(&archive)?;
-    serde_json::to_writer_pretty(&mut file, report)?;
-    writeln!(file)?;
-    file.as_file().sync_all()?;
+    let file = crate::storage::json_file(&path, report)?;
     match file.persist_noclobber(&path) {
         Ok(_) => Ok(true),
         Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
@@ -248,10 +251,10 @@ mod tests {
         let ranking_day = observed.succ_opt().unwrap();
         let bundled = BankReports::load(root, classifications).unwrap();
         let reports = bundled.scores(ranking_day);
-        assert!(pending(&bundled, Bank::Alior, quarter.end()).is_empty());
-        assert_eq!(pending(&bundled, Bank::Alior, observed), [quarter]);
+        assert!(pending(&bundled, BankId::Alior, quarter.end()).is_empty());
+        assert_eq!(pending(&bundled, BankId::Alior, observed), [quarter]);
 
-        for bank in Bank::ALL {
+        for bank in BankId::ALL {
             let mut report = reports[bank.code()].report.clone();
             report.quarter_end = quarter.end();
             report.published = observed;
@@ -287,7 +290,7 @@ mod tests {
         let half_year = baseline.scores("2026-10-25".parse().unwrap());
         let third_quarter = baseline.scores(published);
         let mut jobs = JoinSet::new();
-        for bank in Bank::ALL {
+        for bank in BankId::ALL {
             let client = client.clone();
             let expected = [
                 (

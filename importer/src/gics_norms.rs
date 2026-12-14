@@ -116,7 +116,7 @@ pub fn benchmark(group: u16, metric: Metric) -> Option<Benchmark> {
     benchmarks().get(&(group, metric)).copied()
 }
 
-// Used with a consistent direction across the company and bank templates.
+// Both endpoints belong to the neutral band.
 pub(crate) fn points(value: Decimal, low: Decimal, high: Decimal) -> i8 {
     i8::from(value > high) - i8::from(value < low)
 }

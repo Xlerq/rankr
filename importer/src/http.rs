@@ -31,41 +31,39 @@ pub(crate) async fn fetch(
     instrument: Option<&Instrument>,
     request: impl Fn() -> RequestBuilder,
 ) -> Result<RawDocument, reqwest::Error> {
-    for attempt in 1..=MAX_ATTEMPTS {
-        let result = async {
-            let response = request().send().await?;
-            let status = response.status();
-            let url = response.url().to_string();
-            let body = response.text().await?;
-            Ok::<_, reqwest::Error>((status, url, body))
-        }
-        .await;
-
-        match result {
-            Ok((status, _, _))
-                if attempt < MAX_ATTEMPTS
-                    && (status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error()) => {}
-            Ok((status, url, body)) => {
-                return Ok(RawDocument {
-                    source,
-                    instrument: instrument.cloned(),
-                    fetched_at: Utc::now(),
-                    url,
-                    http_status: status.as_u16(),
-                    body,
-                });
+    let mut attempt = 1;
+    loop {
+        let result = read_response(request()).await;
+        let retry = match &result {
+            Ok((status, _, _)) => {
+                *status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error()
             }
-            Err(error)
-                if attempt < MAX_ATTEMPTS
-                    && (error.is_timeout()
-                        || error.is_connect()
-                        || error.is_request()
-                        || error.is_body()) => {}
-            Err(error) => return Err(error),
+            Err(error) => {
+                error.is_timeout() || error.is_connect() || error.is_request() || error.is_body()
+            }
+        };
+        if !retry || attempt == MAX_ATTEMPTS {
+            let (status, url, body) = result?;
+            return Ok(RawDocument {
+                source,
+                instrument: instrument.cloned(),
+                fetched_at: Utc::now(),
+                url,
+                http_status: status.as_u16(),
+                body,
+            });
         }
-
         tokio::time::sleep(Duration::from_secs(u64::from(attempt))).await;
+        attempt += 1;
     }
+}
 
-    unreachable!("the final attempt always returns its response or error")
+async fn read_response(
+    request: RequestBuilder,
+) -> Result<(StatusCode, String, String), reqwest::Error> {
+    let response = request.send().await?;
+    let status = response.status();
+    let url = response.url().to_string();
+    let body = response.text().await?;
+    Ok((status, url, body))
 }

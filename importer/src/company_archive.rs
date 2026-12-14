@@ -2,19 +2,19 @@
 
 use std::{
     collections::BTreeMap,
-    fs::File,
-    io::{self, BufReader},
+    io,
     path::{Path, PathBuf},
 };
 
-use anyhow::Context;
+use anyhow::{Context, ensure};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Deserializer, de::Error};
 
 use crate::{
-    archive::{self, SkippedFile},
+    archive::{self, SkippedFile, read_json},
     bank_fundamentals::BankReports,
     history::{GicsEntry, gics_map},
+    model::ShortsSnapshot,
     ranking::SCORING_VERSION,
 };
 
@@ -54,7 +54,7 @@ struct Identity {
 }
 
 #[derive(Deserialize)]
-struct RankingRowSnapshot {
+struct StoredScore {
     code: String,
     final_score: Option<i8>,
 }
@@ -65,7 +65,7 @@ struct RankingSnapshot {
     #[serde(deserialize_with = "ranking_date")]
     as_of: NaiveDate,
     scoring_version: Option<String>,
-    rows: Vec<RankingRowSnapshot>,
+    rows: Vec<StoredScore>,
 }
 
 #[derive(Deserialize)]
@@ -78,13 +78,7 @@ struct RecalculatedHistory {
 #[derive(Deserialize)]
 struct RecalculatedRanking {
     as_of: NaiveDate,
-    rows: Vec<RecalculatedScore>,
-}
-
-#[derive(Deserialize)]
-struct RecalculatedScore {
-    code: String,
-    final_score: Option<i8>,
+    rows: Vec<StoredScore>,
 }
 
 fn ranking_date<'de, D: Deserializer<'de>>(deserializer: D) -> Result<NaiveDate, D::Error> {
@@ -126,33 +120,12 @@ impl ArchiveIndex {
                 Some(name @ ("fundamentals.json" | "history.json" | "shorts.json")) => name,
                 _ => continue,
             };
-            let code = match named_code(&path) {
-                Some(code) => code,
-                None => match read_json::<Identity>(&path) {
-                    Ok(identity) => match identity
-                        .code
-                        .or_else(|| identity.instrument.map(|i| i.code))
-                    {
-                        Some(code) if !code.trim().is_empty() => code,
-                        _ => {
-                            index.skipped.push(SkippedFile {
-                                reason: "missing company code".into(),
-                                source_file: path,
-                            });
-                            continue;
-                        }
-                    },
-                    Err(error) => {
-                        index.skipped.push(SkippedFile {
-                            reason: format!(
-                                "invalid {} JSON: {error:#}",
-                                name.trim_end_matches(".json")
-                            ),
-                            source_file: path,
-                        });
-                        continue;
-                    }
-                },
+            let code = match company_code(&path, name) {
+                Ok(code) => code,
+                Err(error) => {
+                    index.skipped.push(SkippedFile::new(path, error));
+                    continue;
+                }
             };
             let company = index.companies.entry(code).or_default();
             match name {
@@ -249,19 +222,25 @@ impl ArchiveIndex {
     }
 }
 
+fn company_code(path: &Path, name: &str) -> anyhow::Result<String> {
+    // Older layouts omit the company code from the directory name.
+    if let Some(code) = named_code(path) {
+        return Ok(code);
+    }
+    let identity: Identity = read_json(path)
+        .with_context(|| format!("invalid {} JSON", name.trim_end_matches(".json")))?;
+    identity
+        .code
+        .or_else(|| identity.instrument.map(|instrument| instrument.code))
+        .filter(|code| !code.trim().is_empty())
+        .context("missing company code")
+}
+
 fn named_code(path: &Path) -> Option<String> {
     let parent = path.parent()?;
     let name = parent.file_name()?.to_str()?;
     let kind = path.file_stem()?.to_str()?;
-    if kind == "shorts"
-        && let Some(batch) = parent
-            .parent()
-            .and_then(Path::file_name)
-            .and_then(|name| name.to_str())
-        && let Some((date, suffix)) = batch.split_once('_')
-        && (suffix == "shorts" || suffix.starts_with("shorts_"))
-        && NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok()
-    {
+    if kind == "shorts" && parent.parent().is_some_and(is_shorts_batch) {
         return Some(name.to_owned());
     }
     let (date, rest) = name.split_once('_')?;
@@ -273,7 +252,42 @@ fn named_code(path: &Path) -> Option<String> {
     Some(code.to_owned())
 }
 
-pub(crate) fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> anyhow::Result<T> {
-    let file = File::open(path).context("opening archive file")?;
-    serde_json::from_reader(BufReader::new(file)).context("decoding JSON")
+fn is_shorts_batch(directory: &Path) -> bool {
+    let Some((date, suffix)) = directory
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.split_once('_'))
+    else {
+        return false;
+    };
+    (suffix == "shorts" || suffix.starts_with("shorts_"))
+        && NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok()
+}
+
+fn read_shorts(path: &Path, code: &str) -> anyhow::Result<ShortsSnapshot> {
+    let snapshot: ShortsSnapshot = read_json(path).context("invalid shorts JSON")?;
+    ensure!(
+        snapshot.code == code && !snapshot.isin.trim().is_empty(),
+        "unexpected company code or missing ISIN in shorts snapshot"
+    );
+    Ok(snapshot)
+}
+
+impl CompanyFiles {
+    /// The stable sort keeps lexical path order when two fetch times match.
+    pub fn shorts_snapshots(
+        &self,
+        code: &str,
+        skipped: &mut Vec<SkippedFile>,
+    ) -> Vec<ShortsSnapshot> {
+        let mut snapshots = Vec::new();
+        for path in &self.shorts {
+            match read_shorts(path, code) {
+                Ok(snapshot) => snapshots.push(snapshot),
+                Err(error) => skipped.push(SkippedFile::new(path, error)),
+            }
+        }
+        snapshots.sort_by_key(|snapshot| std::cmp::Reverse(snapshot.fetched_at));
+        snapshots
+    }
 }

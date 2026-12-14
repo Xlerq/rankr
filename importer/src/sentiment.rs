@@ -17,6 +17,7 @@ pub fn score(older: Option<&ShortsSnapshot>, newer: Option<&ShortsSnapshot>) -> 
         return None;
     }
 
+    // A decrease in disclosed short exposure earns a positive point.
     let older_total = total(older);
     let newer_total = total(newer);
     if newer_total > older_total {
@@ -53,7 +54,6 @@ pub(crate) fn weekly_pair<'a>(
     let current = week_start(as_of);
     let previous = current.checked_sub_signed(Duration::days(7));
     let mut newer: Option<&ShortsSnapshot> = None;
-    let mut older = None;
     for snapshot in shorts {
         if snapshot.fetched_at.date_naive() > as_of {
             continue;
@@ -62,12 +62,9 @@ pub(crate) fn weekly_pair<'a>(
         if week == current && newer.is_none() {
             newer = Some(snapshot);
         }
-        if Some(week) == previous
-            && older.is_none()
-            && newer.is_some_and(|newer| newer.isin == snapshot.isin)
-        {
-            older = Some(snapshot);
+        if Some(week) == previous && newer.is_some_and(|newer| newer.isin == snapshot.isin) {
+            return (newer, Some(snapshot));
         }
     }
-    (newer, older)
+    (newer, None)
 }

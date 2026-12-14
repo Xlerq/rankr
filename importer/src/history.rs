@@ -70,6 +70,25 @@ pub struct YahooSymbolMap {
     classifications: BTreeMap<String, GicsEntry>,
 }
 
+impl SymbolMapping {
+    fn instrument(&self) -> Instrument {
+        Instrument {
+            code: self.gpw_code.clone(),
+            isin: self.isin.clone(),
+            name: self.name.clone(),
+        }
+    }
+
+    fn valid_symbol(&self) -> bool {
+        self.yahoo_symbol.ends_with(".WA")
+            && self.yahoo_symbol.len() > 3
+            && self
+                .yahoo_symbol
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.')
+    }
+}
+
 impl YahooSymbolMap {
     pub fn bundled() -> Result<&'static Self, HistoryError> {
         static BUNDLED: OnceLock<YahooSymbolMap> = OnceLock::new();
@@ -97,12 +116,7 @@ impl YahooSymbolMap {
                 entry.gpw_code.is_empty()
                     || entry.isin.is_empty()
                     || entry.name.is_empty()
-                    || !entry.yahoo_symbol.ends_with(".WA")
-                    || entry.yahoo_symbol.len() <= 3
-                    || !entry
-                        .yahoo_symbol
-                        .bytes()
-                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.')
+                    || !entry.valid_symbol()
                     || !codes.insert(entry.gpw_code.to_ascii_uppercase())
                     || !isins.insert(&entry.isin)
                     || !symbols.insert(entry.yahoo_symbol.to_ascii_lowercase())
@@ -136,22 +150,11 @@ impl YahooSymbolMap {
             .iter()
             .find(|entry| entry.gpw_code.eq_ignore_ascii_case(code))
             .ok_or_else(|| HistoryError::UnknownCode(code.into()))?;
-        Ok(Instrument {
-            code: entry.gpw_code.clone(),
-            isin: entry.isin.clone(),
-            name: entry.name.clone(),
-        })
+        Ok(entry.instrument())
     }
 
     pub fn instruments(&self) -> Vec<Instrument> {
-        self.entries
-            .iter()
-            .map(|entry| Instrument {
-                code: entry.gpw_code.clone(),
-                isin: entry.isin.clone(),
-                name: entry.name.clone(),
-            })
-            .collect()
+        self.entries.iter().map(SymbolMapping::instrument).collect()
     }
 
     pub fn symbol_for(&self, instrument: &Instrument) -> Result<&str, HistoryError> {

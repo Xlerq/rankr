@@ -1,8 +1,8 @@
-//! SVG geometry only. Scoring continues to use Decimal and its existing formulas.
+//! Convert Decimal prices and scores to SVG coordinates at the presentation boundary.
 
 use std::{collections::BTreeSet, fmt::Write};
 
-use chrono::{DateTime, Months, NaiveDate, Utc};
+use chrono::{Months, NaiveDate};
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 
 use crate::{company_archive::SavedScore, page::escape, seasonality::Seasonality};
@@ -13,12 +13,6 @@ pub(crate) struct OhlcCandle {
     pub high: Decimal,
     pub low: Decimal,
     pub close: Decimal,
-}
-
-pub(crate) struct ShortTotal {
-    pub fetched_at: DateTime<Utc>,
-    /// KNF values are already percentages: 0.83 means 0.83%.
-    pub total: Decimal,
 }
 
 // Horizontal positions are percentages. Vertical positions and font sizes stay
@@ -59,11 +53,7 @@ impl DateAxis {
     fn draw(&self, svg: &mut String, y: f64) {
         let ticks = (self.dates.len() - 1).min(5);
         for tick in 0..=ticks {
-            let index = if ticks == 0 {
-                0
-            } else {
-                (self.dates.len() - 1) * tick / ticks
-            };
+            let index = (self.dates.len() - 1) * tick / ticks.max(1);
             let date = self.dates[index];
             let anchor = if tick == 0 {
                 "start"
@@ -271,7 +261,7 @@ fn draw_scores(svg: &mut String, scores: &[SavedScore], axis: &DateAxis) {
     }
 }
 
-pub(crate) fn render_seasonality(data: &Seasonality, year: i32) -> String {
+fn seasonal_series(data: &Seasonality, year: i32) -> Vec<(&'static str, String, &[Decimal])> {
     let mut series = Vec::new();
     if !data.current.is_empty() {
         series.push(("current", year.to_string(), data.current.as_slice()));
@@ -289,6 +279,11 @@ pub(crate) fn render_seasonality(data: &Seasonality, year: i32) -> String {
     if let Some(path) = &data.ten {
         series.push(("ten", "Średnia · 10 lat".into(), path.as_slice()));
     }
+    series
+}
+
+pub(crate) fn render_seasonality(data: &Seasonality, year: i32) -> String {
+    let series = seasonal_series(data, year);
     if series.is_empty() {
         return "<p class=\"missing\">Brak historii dla tego miesiąca.</p>".into();
     }
@@ -298,16 +293,13 @@ pub(crate) fn render_seasonality(data: &Seasonality, year: i32) -> String {
         .max()
         .unwrap_or(1)
         .max(2);
-    let low = series
+    let (low, high) = series
         .iter()
         .flat_map(|(_, _, path)| *path)
         .map(|value| number(*value) * 100.0)
-        .fold(0.0, f64::min);
-    let high = series
-        .iter()
-        .flat_map(|(_, _, path)| *path)
-        .map(|value| number(*value) * 100.0)
-        .fold(0.0, f64::max);
+        .fold((0.0_f64, 0.0_f64), |(low, high), value| {
+            (low.min(value), high.max(value))
+        });
     let padding = ((high - low) * 0.08).max(0.1);
     let top = high + padding;
     let bottom = low - padding;

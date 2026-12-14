@@ -1,14 +1,14 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     env,
-    fs::File,
-    io::{BufReader, stdout},
+    io::stdout,
     path::Path,
 };
 
 use anyhow::{Context, Result, ensure};
 use chrono::NaiveDate;
-use rankr::{archive::find_files, model::DailyPriceHistory};
+#[path = "validation/archive.rs"]
+mod archive;
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde::Deserialize;
 
@@ -50,22 +50,7 @@ impl Report {
 type Prices = BTreeMap<String, BTreeMap<NaiveDate, Decimal>>;
 
 fn read_prices(root: &Path) -> Result<Prices> {
-    let mut skipped = Vec::new();
-    let mut histories = BTreeMap::<String, DailyPriceHistory>::new();
-    for path in find_files(root, "history.json", &mut skipped)? {
-        let history: DailyPriceHistory =
-            serde_json::from_reader(BufReader::new(File::open(&path)?))
-                .with_context(|| format!("reading {}", path.display()))?;
-        let code = history.instrument.code.as_str();
-        if BANKS.contains(&code)
-            && histories
-                .get(code)
-                .is_none_or(|saved| history.fetched_at > saved.fetched_at)
-        {
-            histories.insert(code.into(), history);
-        }
-    }
-    ensure!(skipped.is_empty(), "price archive was not read completely");
+    let histories = archive::histories(root, &BANKS.into_iter().collect())?;
     ensure!(
         histories.len() == BANKS.len(),
         "a benchmark bank lacks prices"
@@ -88,6 +73,7 @@ fn read_prices(root: &Path) -> Result<Prices> {
         .collect())
 }
 
+// The comparison calendar only includes sessions with prices for every bank.
 fn return_pct(prices: &Prices, code: &str, from: NaiveDate, to: NaiveDate) -> f64 {
     let series = &prices[code];
     ((series[&to] / series[&from] - Decimal::ONE) * Decimal::from(100))

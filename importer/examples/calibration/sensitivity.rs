@@ -104,64 +104,59 @@ fn signed_signal(value: Decimal, threshold: Decimal, inclusive: bool) -> i8 {
     }
 }
 
+impl Measure {
+    fn points(&self, code: &str, change: Change<'_>) -> Option<i8> {
+        let mut band = self.base;
+        match change {
+            Change::ExcludeSelf => band = self.excluding[code],
+            Change::Exclude(code) => band = self.excluding.get(code).copied().unwrap_or(self.base),
+            Change::Width(percent) => band.half_width *= Decimal::new(percent, 2),
+            Change::WithoutEquity if self.metric == Metric::EquityRatio => return None,
+            Change::RelativeDebt
+                if self.metric == Metric::DebtToEquity && band.half_width >= band.median =>
+            {
+                band.half_width = band.median / Decimal::TEN;
+            }
+            _ => (),
+        }
+        self.metric.score(self.value, band)
+    }
+}
+
 impl Company {
     fn scores(&self, change: Change<'_>) -> (i8, i8, i8) {
         let input = &self.input;
-        let f = self
-            .measures
-            .iter()
-            .filter_map(|m| {
-                let mut band = m.base;
-                match change {
-                    Change::ExcludeSelf => band = m.excluding[&input.code],
-                    Change::Exclude(code) => {
-                        band = m.excluding.get(code).copied().unwrap_or(m.base)
-                    }
-                    Change::Width(percent) => band.half_width *= Decimal::new(percent, 2),
-                    Change::WithoutEquity if m.metric == Metric::EquityRatio => return None,
-                    Change::RelativeDebt
-                        if m.metric == Metric::DebtToEquity && band.half_width >= band.median =>
-                    {
-                        band.half_width = band.median / Decimal::TEN;
-                    }
-                    _ => (),
-                }
-                m.metric.score(m.value, band)
-            })
-            .sum();
-        let season = if let Change::Seasonality(bp) = change {
-            bp
+        let fundamental = if change == Change::WithoutFundamental {
+            0
         } else {
-            200
+            self.measures
+                .iter()
+                .filter_map(|measure| measure.points(&input.code, change))
+                .sum()
         };
-        let trend = if let Change::Trend(bp) = change {
-            bp
+        let sentiment = if change == Change::WithoutSentiment {
+            0
         } else {
-            300
+            input.sentiment
         };
-        let t = signed_signal(input.seasonality, Decimal::new(season, 4), false)
+        (fundamental, self.technical_score(change), sentiment)
+    }
+
+    fn technical_score(&self, change: Change<'_>) -> i8 {
+        // Thresholds are in basis points. Only the trend includes its boundary.
+        let (season_bp, trend_bp) = match change {
+            Change::WithoutTechnical => return 0,
+            Change::Seasonality(bp) => (bp, 300),
+            Change::Trend(bp) => (200, bp),
+            _ => (200, 300),
+        };
+        let input = &self.input;
+        signed_signal(input.seasonality, Decimal::new(season_bp, 4), false)
             + signed_signal(
                 input.close - input.sma200,
-                input.sma200 * Decimal::new(trend, 4),
+                input.sma200 * Decimal::new(trend_bp, 4),
                 true,
-            );
-        (
-            if change == Change::WithoutFundamental {
-                0
-            } else {
-                f
-            },
-            if change == Change::WithoutTechnical {
-                0
-            } else {
-                t
-            },
-            if change == Change::WithoutSentiment {
-                0
-            } else {
-                input.sentiment
-            },
-        )
+            )
     }
 }
 
@@ -181,8 +176,8 @@ fn midrank(scores: impl Iterator<Item = i8>, target: i8) -> f64 {
 pub(super) fn write(groups: &Observations, out: impl Write) -> Result<()> {
     use Change::*;
     let companies = read_inputs(groups)?;
-    let mut w = csv::Writer::from_writer(out);
-    w.write_record([
+    let mut writer = csv::Writer::from_writer(out);
+    writer.write_record([
         "scenario",
         "excluded",
         "code",
@@ -222,40 +217,57 @@ pub(super) fn write(groups: &Observations, out: impl Write) -> Result<()> {
         let excluded = if let Exclude(code) = change { code } else { "" };
         let mut ranking = Vec::new();
         for (index, company) in companies.iter().enumerate() {
-            let (f, t, n) = company.scores(change);
-            ranking.push((f + t + n, index, f, t, n));
+            let (fundamental, technical, sentiment) = company.scores(change);
+            ranking.push((
+                fundamental + technical + sentiment,
+                index,
+                fundamental,
+                technical,
+                sentiment,
+            ));
         }
         ranking.sort_by_key(|&(score, index, ..)| {
             (std::cmp::Reverse(score), &companies[index].input.code)
         });
-        for (position, (score, index, f, t, n)) in ranking.iter().copied().enumerate() {
-            let i = &companies[index].input;
+        for (position, (score, index, fundamental, technical, sentiment)) in
+            ranking.iter().copied().enumerate()
+        {
+            let input = &companies[index].input;
             if change == Base {
                 ensure!(
-                    (index, f, t, score) == (position, i.fundamental, i.technical, i.final_score),
+                    (index, fundamental, technical, score)
+                        == (
+                            position,
+                            input.fundamental,
+                            input.technical,
+                            input.final_score
+                        ),
                     "replay mismatch for {}",
-                    i.code
+                    input.code
                 );
             }
-            let mean = midrank(ranking.iter().map(|r| r.0), score);
-            let original = midrank(companies.iter().map(|c| c.input.final_score), i.final_score);
-            w.serialize((
+            let scenario_rank = midrank(ranking.iter().map(|r| r.0), score);
+            let original_rank = midrank(
+                companies.iter().map(|c| c.input.final_score),
+                input.final_score,
+            );
+            writer.serialize((
                 name,
                 excluded,
-                &i.code,
-                f,
-                t,
-                n,
+                &input.code,
+                fundamental,
+                technical,
+                sentiment,
                 score,
                 position + 1,
-                score - i.final_score,
+                score - input.final_score,
                 index as i32 - position as i32,
-                mean,
-                original - mean,
+                scenario_rank,
+                original_rank - scenario_rank,
             ))?;
         }
     }
-    w.flush()?;
+    writer.flush()?;
     Ok(())
 }
 

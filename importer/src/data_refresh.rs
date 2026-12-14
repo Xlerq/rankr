@@ -6,9 +6,7 @@ use anyhow::Result;
 use chrono::{NaiveDate, Utc};
 
 use crate::{
-    archive, bank_collect,
-    company_archive::read_json,
-    data_collect,
+    archive, bank_collect, data_collect,
     history::YahooSymbolMap,
     shorts_collect,
     source::{GpwClient, KnfClient, YahooClient},
@@ -32,6 +30,21 @@ async fn refresh_market_data(directory: &Path) -> Result<()> {
     let yahoo = YahooClient::new()?;
     let knf = KnfClient::new()?;
     refresh_instruments(directory, symbols, gpw, yahoo, knf).await
+}
+
+fn last_report_check(path: &Path) -> Option<NaiveDate> {
+    match archive::read_json::<NaiveDate>(path) {
+        Ok(date) => Some(date),
+        Err(error) => {
+            if error
+                .downcast_ref::<std::io::Error>()
+                .is_none_or(|error| error.kind() != std::io::ErrorKind::NotFound)
+            {
+                eprintln!("{}: {error:#}", path.display());
+            }
+            None
+        }
+    }
 }
 
 async fn refresh_instruments(
@@ -65,18 +78,7 @@ async fn refresh_instruments(
             .get(&instrument.code)
             .map(|(_, snapshot)| snapshot);
         let path = data_collect::fundamentals_check_path(directory, instrument);
-        let last_check = match read_json::<NaiveDate>(&path) {
-            Ok(date) => Some(date),
-            Err(error) => {
-                if !error
-                    .downcast_ref::<std::io::Error>()
-                    .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound)
-                {
-                    eprintln!("{}: {error:#}", path.display());
-                }
-                None
-            }
-        };
+        let last_check = last_report_check(&path);
         let report_day = previous.map(|snapshot| snapshot.fetched_at.date_naive());
         if (previous.is_some() && last_check == Some(today)) || report_day == Some(today) {
             skipped += 1;

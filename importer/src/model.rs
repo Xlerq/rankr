@@ -102,7 +102,7 @@ pub struct DailyPriceHistory {
     pub source_url: String,
     pub fetched_at: DateTime<Utc>,
     pub candles: Vec<DailyCandle>,
-    /// Invalid/missing candles are reported, never filled or silently repaired.
+    /// Rows skipped by the parser, before verified PZU gaps are filled for display and scoring.
     #[serde(default)]
     pub skipped_candles: Vec<SkippedCandle>,
 }

@@ -3,12 +3,13 @@
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
+use chrono::{DateTime, Utc};
 
 use crate::{
     model::{Instrument, RawDocument, ShortsSnapshot},
-    shorts::{latest_positions, parse_page},
+    shorts::{ShortsPage, latest_positions, parse_page},
     source::KnfClient,
-    storage::archive_raw,
+    storage::{ArchivedFetch, archive_raw},
 };
 
 pub async fn collect(client: &KnfClient, instruments: &[Instrument], output: &Path) -> usize {
@@ -40,37 +41,7 @@ async fn collect_register(
     let mut raw = fetch(0).await.context("fetching KNF register")?;
     raw.instrument = None;
     let archived = archive_raw(output, &raw).context("archiving KNF response")?;
-    let result: Result<_> = async {
-        let first = parse_page(&raw)?;
-        let total = first.total;
-        let mut offset = first.records_count;
-        let mut positions = first.positions;
-        let mut fetched_at = raw.fetched_at;
-        let mut page_number = 2;
-        while offset < total {
-            let mut raw = fetch(offset).await?;
-            raw.instrument = None;
-            archived.save_raw_page(page_number, &raw)?;
-            let page = parse_page(&raw)?;
-            ensure!(
-                page.total == total,
-                "KNF total changed during pagination; retry collection"
-            );
-            ensure!(
-                page.records_count <= total - offset,
-                "KNF returned more rows than its total"
-            );
-            offset += page.records_count;
-            for (isin, mut rows) in page.positions {
-                positions.entry(isin).or_default().append(&mut rows);
-            }
-            fetched_at = fetched_at.max(raw.fetched_at);
-            page_number += 1;
-        }
-        Ok((positions, fetched_at))
-    }
-    .await;
-    let (mut positions, fetched_at) = match result {
+    let (mut register, fetched_at) = match read_register(raw, &archived, fetch).await {
         Ok(data) => data,
         Err(error) => {
             archived.save_error(&format!("{error:#}"))?;
@@ -83,7 +54,12 @@ async fn collect_register(
             code: instrument.code.clone(),
             isin: instrument.isin.clone(),
             fetched_at,
-            positions: latest_positions(positions.remove(&instrument.isin).unwrap_or_default()),
+            positions: latest_positions(
+                register
+                    .positions
+                    .remove(&instrument.isin)
+                    .unwrap_or_default(),
+            ),
         };
         match archived.save_company_shorts(&snapshot) {
             Ok(path) => {
@@ -96,11 +72,46 @@ async fn collect_register(
     Ok(saved)
 }
 
+async fn read_register(
+    first: RawDocument,
+    archived: &ArchivedFetch,
+    mut fetch: impl AsyncFnMut(usize) -> Result<RawDocument>,
+) -> Result<(ShortsPage, DateTime<Utc>)> {
+    let mut register = parse_page(&first)?;
+    let mut fetched_at = first.fetched_at;
+    let mut page_number = 2;
+    while register.records_count < register.total {
+        let mut raw = fetch(register.records_count).await?;
+        raw.instrument = None;
+        archived.save_raw_page(page_number, &raw)?;
+        let page = parse_page(&raw)?;
+        ensure!(
+            page.total == register.total,
+            "KNF total changed during pagination; retry collection"
+        );
+        ensure!(
+            page.records_count <= register.total - register.records_count,
+            "KNF returned more rows than its total"
+        );
+        register.records_count += page.records_count;
+        for (isin, mut rows) in page.positions {
+            register
+                .positions
+                .entry(isin)
+                .or_default()
+                .append(&mut rows);
+        }
+        fetched_at = fetched_at.max(raw.fetched_at);
+        page_number += 1;
+    }
+    Ok((register, fetched_at))
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
 
-    use chrono::{TimeZone, Utc};
+    use chrono::TimeZone;
     use serde_json::Value;
 
     use super::*;

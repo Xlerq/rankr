@@ -29,7 +29,7 @@ impl GpwClient {
         &self,
         instrument: &Instrument,
     ) -> Result<RawDocument, reqwest::Error> {
-        self.fetch(Source::GpwNotoria, Some(instrument), || {
+        http::fetch(Source::GpwNotoria, Some(instrument), || {
             self.client.get(&self.endpoint).query(&[
                 ("action", "GPWListaSp"),
                 ("code", instrument.code.as_str()),
@@ -40,15 +40,6 @@ impl GpwClient {
             ])
         })
         .await
-    }
-
-    async fn fetch(
-        &self,
-        source: Source,
-        instrument: Option<&Instrument>,
-        request: impl Fn() -> RequestBuilder,
-    ) -> Result<RawDocument, reqwest::Error> {
-        http::fetch(source, instrument, request).await
     }
 }
 
@@ -73,7 +64,6 @@ impl YahooClient {
         now: DateTime<Utc>,
     ) -> Result<RawDocument, reqwest::Error> {
         let url = format!("{}{symbol}", self.endpoint);
-        // Explicit bounds request the full historical series at daily resolution.
         http::fetch(Source::YahooFinance, Some(instrument), || {
             self.client
                 .get(&url)
@@ -213,12 +203,8 @@ mod tests {
         let (url, server) = serve(vec![
             "HTTP/1.1 404 Not Found\r\nContent-Length: 7\r\nConnection: close\r\n\r\nmissing",
         ]);
-        let source = GpwClient {
-            client: Client::new(),
-            endpoint: url.clone(),
-        };
-        let raw = source
-            .fetch(Source::GpwNotoria, None, || source.client.get(&url))
+        let client = Client::builder().no_proxy().build().unwrap();
+        let raw = http::fetch(Source::GpwNotoria, None, || client.get(&url))
             .await
             .unwrap();
         server.join().unwrap();
@@ -248,12 +234,8 @@ mod tests {
             "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 4\r\nConnection: close\r\n\r\nbusy",
             "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nready",
         ]);
-        let source = GpwClient {
-            client: Client::new(),
-            endpoint: url.clone(),
-        };
-        let raw = source
-            .fetch(Source::GpwNotoria, None, || source.client.get(&url))
+        let client = Client::builder().no_proxy().build().unwrap();
+        let raw = http::fetch(Source::GpwNotoria, None, || client.get(&url))
             .await
             .unwrap();
         server.join().unwrap();
@@ -355,7 +337,7 @@ mod tests {
         };
         let saved = data_collect::latest_histories(std::slice::from_ref(&path)).remove("KGHM");
         assert_eq!(saved.as_ref().unwrap().full_fetch_day(), None);
-        data_collect::collect_history(&client, &symbols, &instrument, directory.path(), saved, now)
+        data_collect::collect_history(&client, symbols, &instrument, directory.path(), saved, now)
             .await
             .unwrap();
         let request = server.join().unwrap();
@@ -407,7 +389,7 @@ mod tests {
             let saved = data_collect::latest_histories(std::slice::from_ref(&path)).remove("KGHM");
             let error = data_collect::collect_history(
                 &client,
-                &symbols,
+                symbols,
                 &instrument,
                 directory.path(),
                 saved,

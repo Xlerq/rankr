@@ -2,7 +2,9 @@ use std::{cell::RefCell, rc::Rc};
 
 use web_sys::{Element, Event, KeyboardEvent, PointerEvent};
 
-use super::*;
+use super::{
+    JsValue, attr, child, children, decimal, document, hidden, listen, number, set, visibility,
+};
 
 struct Series {
     kind: String,
@@ -34,6 +36,7 @@ pub(super) fn mount(panel: Element) -> Result<(), JsValue> {
             })
         })
         .collect::<Result<Vec<_>, JsValue>>()?;
+    // The longest series covers every session that can be selected.
     let Some((reference, _)) = series
         .iter()
         .enumerate()
@@ -56,25 +59,7 @@ pub(super) fn mount(panel: Element) -> Result<(), JsValue> {
     }));
     let state = chart.clone();
     listen::<PointerEvent>(&svg, "pointermove", move |event| {
-        let mut state = state.borrow_mut();
-        let area = state.svg.get_bounding_client_rect();
-        let y = f64::from(event.client_y());
-        if area.width() <= 0.0
-            || y < area.top() + number(&state.cursor, "y1")
-            || y > area.top() + number(&state.cursor, "y2")
-        {
-            state.select(None);
-            return;
-        }
-        let x = (f64::from(event.client_x()) - area.left()) / area.width() * 100.0;
-        if let Some((index, _)) = state.points().iter().enumerate().min_by(|(_, a), (_, b)| {
-            (number(a, "cx") - x)
-                .abs()
-                .total_cmp(&(number(b, "cx") - x).abs())
-        }) {
-            state.select(Some(index));
-            state.position(index, y);
-        }
+        state.borrow_mut().hover(&event);
     })?;
     for name in ["pointerleave", "blur"] {
         let state = chart.clone();
@@ -99,6 +84,27 @@ pub(super) fn mount(panel: Element) -> Result<(), JsValue> {
 }
 
 impl Chart {
+    fn hover(&mut self, event: &PointerEvent) {
+        let area = self.svg.get_bounding_client_rect();
+        let y = f64::from(event.client_y());
+        if area.width() <= 0.0
+            || y < area.top() + number(&self.cursor, "y1")
+            || y > area.top() + number(&self.cursor, "y2")
+        {
+            self.select(None);
+            return;
+        }
+        let x = (f64::from(event.client_x()) - area.left()) / area.width() * 100.0;
+        if let Some((index, _)) = self.points().iter().enumerate().min_by(|(_, a), (_, b)| {
+            (number(a, "cx") - x)
+                .abs()
+                .total_cmp(&(number(b, "cx") - x).abs())
+        }) {
+            self.select(Some(index));
+            self.position(index, y);
+        }
+    }
+
     fn points(&self) -> &[Element] {
         &self.series[self.reference].points
     }

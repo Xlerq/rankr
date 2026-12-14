@@ -1,4 +1,4 @@
-//! Fixed scoring thresholds for the company templates outside bank scoring.
+//! Apply the financial or non-financial template to the ratios in a company report.
 
 use anyhow::Result;
 use chrono::NaiveDate;
@@ -6,7 +6,7 @@ use rust_decimal::Decimal;
 
 use crate::{
     fundamental_ratios::{FundamentalRatios, financial_asset_returns},
-    gics_norms::{self, Benchmark, FROZEN_ON},
+    gics_norms::{self, Benchmark, FROZEN_ON, Metric},
     history::GicsEntry,
     model::Fundamentals,
 };
@@ -42,35 +42,33 @@ pub(crate) fn score_for_group(
     gics: &GicsEntry,
     as_of: NaiveDate,
 ) -> Result<FundamentalPoints> {
-    let benchmarks = (as_of >= FROZEN_ON).then(|| {
-        gics_norms::COMPANIES
-            .map(|metric| gics_norms::benchmark(gics.gics_industry_group_code, metric))
-    });
-    let asset_returns =
-        if as_of >= FROZEN_ON && matches!(gics.gics_industry_group_code, 4020 | 4030) {
-            let values = financial_asset_returns(report)?;
-            Some(std::array::from_fn(|index| {
-                let benchmark = gics_norms::benchmark(
-                    gics.gics_industry_group_code,
-                    gics_norms::FINANCIAL_ASSET_RETURNS[index],
-                );
-                let value = values[index];
-                let points = benchmark.zip(value).and_then(|(band, value)| {
-                    gics_norms::FINANCIAL_ASSET_RETURNS[index].score(value, band)
-                });
-                ScoredReturn {
-                    value,
-                    benchmark,
-                    points,
-                }
-            }))
-        } else {
-            None
-        };
+    if as_of < FROZEN_ON {
+        return Ok(score(ratios, gics.gics_sector_code));
+    }
+    let group = gics.gics_industry_group_code;
+    let benchmarks = gics_norms::COMPANIES.map(|metric| gics_norms::benchmark(group, metric));
+    let asset_returns = if matches!(group, 4020 | 4030) {
+        let values = financial_asset_returns(report)?;
+        Some(std::array::from_fn(|index| {
+            let metric = gics_norms::FINANCIAL_ASSET_RETURNS[index];
+            let benchmark = gics_norms::benchmark(group, metric);
+            let value = values[index];
+            let points = benchmark
+                .zip(value)
+                .and_then(|(band, value)| metric.score(value, band));
+            ScoredReturn {
+                value,
+                benchmark,
+                points,
+            }
+        }))
+    } else {
+        None
+    };
     Ok(score_with_benchmarks(
         ratios,
         gics.gics_sector_code,
-        benchmarks,
+        Some(benchmarks),
         asset_returns,
     ))
 }
@@ -90,30 +88,14 @@ fn score_with_benchmarks(
             ratios.ocf_to_net_income = None;
         }
     }
-    let fixed = [
-        (Decimal::new(-2, 2), Decimal::new(2, 2)),
-        (Decimal::new(-2, 2), Decimal::new(2, 2)),
-        if financials {
-            (Decimal::new(8, 2), Decimal::new(10, 2))
-        } else {
-            (Decimal::new(30, 2), Decimal::new(50, 2))
-        },
-        (Decimal::new(50, 2), Decimal::new(150, 2)),
-        (Decimal::ZERO, Decimal::ONE),
-    ];
     let values = ratios.values();
-    let scores = std::array::from_fn(|metric| {
-        let value = values[metric]?;
-        if let Some(benchmarks) = benchmarks {
-            return gics_norms::COMPANIES[metric].score(value, benchmarks[metric]?);
+    let scores = std::array::from_fn(|index| {
+        let metric = gics_norms::COMPANIES[index];
+        let value = values[index]?;
+        match benchmarks {
+            Some(bands) => metric.score(value, bands[index]?),
+            None => fixed_points(metric, value, financials),
         }
-        let (low, high) = fixed[metric];
-        let points = gics_norms::points(value, low, high);
-        Some(match metric {
-            3 if value < Decimal::ZERO => -1,
-            3 => -points,
-            _ => points,
-        })
     });
     let [
         net_margin_points,
@@ -139,4 +121,22 @@ fn score_with_benchmarks(
         benchmarks,
         asset_returns,
     }
+}
+
+fn fixed_points(metric: Metric, value: Decimal, financials: bool) -> Option<i8> {
+    let (low, high) = match metric {
+        Metric::NetMargin | Metric::OperatingMargin => (Decimal::new(-2, 2), Decimal::new(2, 2)),
+        Metric::EquityRatio if financials => (Decimal::new(8, 2), Decimal::new(10, 2)),
+        Metric::EquityRatio => (Decimal::new(30, 2), Decimal::new(50, 2)),
+        Metric::DebtToEquity if value < Decimal::ZERO => return Some(-1),
+        Metric::DebtToEquity => (Decimal::new(50, 2), Decimal::new(150, 2)),
+        Metric::OcfToNetIncome => (Decimal::ZERO, Decimal::ONE),
+        _ => return None,
+    };
+    let points = gics_norms::points(value, low, high);
+    Some(if metric == Metric::DebtToEquity {
+        -points
+    } else {
+        points
+    })
 }

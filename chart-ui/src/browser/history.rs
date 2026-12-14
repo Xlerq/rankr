@@ -3,9 +3,12 @@ use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 use chrono::{Days, NaiveDate};
 use web_sys::{Element, Event, KeyboardEvent, PointerEvent, WheelEvent};
 
-use crate::viewport::Viewport;
+use crate::viewport::{LEFT_PERCENT, Viewport, WIDTH_PERCENT};
 
-use super::*;
+use super::{
+    JsValue, attr, child, children, decimal, display, hidden, listen, number, percent, set,
+    visibility,
+};
 
 struct Candle {
     node: Element,
@@ -56,30 +59,7 @@ pub(super) fn mount(panel: Element) -> Result<(), JsValue> {
     let Some(svg) = panel.query_selector(".price-score-chart")? else {
         return Ok(());
     };
-    let mut days = BTreeMap::<NaiveDate, Day>::new();
-    for node in children(&svg, ".candle")? {
-        let Ok(date) = attr(&node, "data-date").parse() else {
-            continue;
-        };
-        let candle = Candle {
-            wick: child(&node, "line")?,
-            body: child(&node, "rect")?,
-            open: number(&node, "data-open"),
-            high: number(&node, "data-high"),
-            low: number(&node, "data-low"),
-            close: number(&node, "data-close"),
-            node,
-        };
-        days.entry(date).or_default().candle = Some(candle);
-    }
-    for node in children(&svg, "[data-score]")? {
-        let Ok(date) = attr(&node, "data-date").parse() else {
-            continue;
-        };
-        let value = attr(&node, "data-score");
-        days.entry(date).or_default().score = Some((node, value));
-    }
-    let (dates, days): (Vec<_>, Vec<_>) = days.into_iter().unzip();
+    let (dates, days): (Vec<_>, Vec<_>) = read_days(&svg)?.into_iter().unzip();
     if dates.is_empty() {
         return Ok(());
     }
@@ -106,9 +86,47 @@ pub(super) fn mount(panel: Element) -> Result<(), JsValue> {
         drag: None,
         bounds: None,
     }));
-    for button in children(&panel, "[data-range]")? {
+    bind_ranges(&panel, &chart)?;
+    bind_zoom(&svg, &chart)?;
+    bind_pointer(&svg, &chart)?;
+    bind_keyboard(&svg, &chart)?;
+    chart.borrow_mut().draw(quarter);
+    hidden(&child(&panel, ".chart-controls")?, false);
+    Ok(())
+}
+
+// Candles and scores share the date axis. Either one may be absent on a given date.
+fn read_days(svg: &Element) -> Result<BTreeMap<NaiveDate, Day>, JsValue> {
+    let mut days = BTreeMap::<NaiveDate, Day>::new();
+    for node in children(svg, ".candle")? {
+        let Ok(date) = attr(&node, "data-date").parse() else {
+            continue;
+        };
+        let candle = Candle {
+            wick: child(&node, "line")?,
+            body: child(&node, "rect")?,
+            open: number(&node, "data-open"),
+            high: number(&node, "data-high"),
+            low: number(&node, "data-low"),
+            close: number(&node, "data-close"),
+            node,
+        };
+        days.entry(date).or_default().candle = Some(candle);
+    }
+    for node in children(svg, "[data-score]")? {
+        let Ok(date) = attr(&node, "data-date").parse() else {
+            continue;
+        };
+        let value = attr(&node, "data-score");
+        days.entry(date).or_default().score = Some((node, value));
+    }
+    Ok(days)
+}
+
+fn bind_ranges(panel: &Element, chart: &Rc<RefCell<Chart>>) -> Result<(), JsValue> {
+    for button in children(panel, "[data-range]")? {
         let choice = attr(&button, "data-range");
-        let state = chart.clone();
+        let state = Rc::clone(chart);
         listen::<Event>(&button, "click", move |_| {
             let mut state = state.borrow_mut();
             let range = match choice.as_str() {
@@ -127,8 +145,12 @@ pub(super) fn mount(panel: Element) -> Result<(), JsValue> {
             state.draw(range);
         })?;
     }
-    let state = chart.clone();
-    listen::<WheelEvent>(&svg, "wheel", move |event| {
+    Ok(())
+}
+
+fn bind_zoom(svg: &Element, chart: &Rc<RefCell<Chart>>) -> Result<(), JsValue> {
+    let state = Rc::clone(chart);
+    listen::<WheelEvent>(svg, "wheel", move |event| {
         if !event.ctrl_key() {
             return;
         }
@@ -140,8 +162,12 @@ pub(super) fn mount(panel: Element) -> Result<(), JsValue> {
         state.draw(range);
         state.show_value(event.client_x(), event.client_y());
     })?;
-    let state = chart.clone();
-    listen::<PointerEvent>(&svg, "pointerdown", move |event| {
+    Ok(())
+}
+
+fn bind_pointer(svg: &Element, chart: &Rc<RefCell<Chart>>) -> Result<(), JsValue> {
+    let state = Rc::clone(chart);
+    listen::<PointerEvent>(svg, "pointerdown", move |event| {
         let mut state = state.borrow_mut();
         if event.button() == 0
             && state.drag.is_none()
@@ -155,14 +181,14 @@ pub(super) fn mount(panel: Element) -> Result<(), JsValue> {
             let _ = state.panel.class_list().add_1("dragging");
         }
     })?;
-    let state = chart.clone();
-    listen::<PointerEvent>(&svg, "pointermove", move |event| {
+    let state = Rc::clone(chart);
+    listen::<PointerEvent>(svg, "pointermove", move |event| {
         let mut state = state.borrow_mut();
         if let Some(drag) = state.drag {
             if drag.id != event.pointer_id() {
                 return;
             }
-            let width = state.svg.get_bounding_client_rect().width() * 0.88;
+            let width = state.svg.get_bounding_client_rect().width() * (WIDTH_PERCENT / 100.0);
             if width > 0.0 {
                 let delta = (drag.x - f64::from(event.client_x())) / width * drag.range.len as f64;
                 let range = drag.range.pan(state.dates.len(), delta);
@@ -172,8 +198,8 @@ pub(super) fn mount(panel: Element) -> Result<(), JsValue> {
         state.show_value(event.client_x(), event.client_y());
     })?;
     for name in ["pointerup", "pointercancel", "lostpointercapture"] {
-        let state = chart.clone();
-        listen::<PointerEvent>(&svg, name, move |event| {
+        let state = Rc::clone(chart);
+        listen::<PointerEvent>(svg, name, move |event| {
             let mut state = state.borrow_mut();
             if state.drag.is_some_and(|drag| drag.id == event.pointer_id()) {
                 state.drag = None;
@@ -181,15 +207,19 @@ pub(super) fn mount(panel: Element) -> Result<(), JsValue> {
             }
         })?;
     }
-    let state = chart.clone();
-    listen::<PointerEvent>(&svg, "pointerleave", move |_| {
+    let state = Rc::clone(chart);
+    listen::<PointerEvent>(svg, "pointerleave", move |_| {
         let state = state.borrow();
         if state.drag.is_none() {
             state.clear_hover();
         }
     })?;
-    let state = chart.clone();
-    listen::<KeyboardEvent>(&svg, "keydown", move |event| {
+    Ok(())
+}
+
+fn bind_keyboard(svg: &Element, chart: &Rc<RefCell<Chart>>) -> Result<(), JsValue> {
+    let state = Rc::clone(chart);
+    listen::<KeyboardEvent>(svg, "keydown", move |event| {
         let mut state = state.borrow_mut();
         let count = state.dates.len();
         let step = (state.range.len as f64 / 4.0).round().max(1.0);
@@ -204,8 +234,6 @@ pub(super) fn mount(panel: Element) -> Result<(), JsValue> {
         event.prevent_default();
         state.draw(range);
     })?;
-    chart.borrow_mut().draw(quarter);
-    hidden(&child(&panel, ".chart-controls")?, false);
     Ok(())
 }
 
@@ -222,20 +250,36 @@ fn date_range(dates: &[NaiveDate], start: Option<NaiveDate>) -> Viewport {
 impl Chart {
     fn draw(&mut self, range: Viewport) {
         self.range = range;
-        let (low, high) = self.days[range.indices()]
+        self.bounds = self.price_bounds();
+        self.draw_days();
+        self.draw_price_ticks();
+        self.draw_time_axis();
+        self.clear_hover();
+    }
+
+    fn price_bounds(&self) -> Option<(f64, f64)> {
+        let (low, high) = self.days[self.range.indices()]
             .iter()
             .filter_map(|day| day.candle.as_ref())
             .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), candle| {
                 (low.min(candle.low), high.max(candle.high))
             });
+        if !low.is_finite() {
+            return None;
+        }
         let padding = ((high - low) * 0.06).max(0.01);
         let bottom = (low - padding).max(0.0);
         let top = high + padding;
-        self.bounds = low.is_finite().then_some((bottom, top));
+        Some((bottom, top))
+    }
+
+    fn draw_days(&self) {
+        let range = self.range;
+        let (bottom, top) = self.bounds.unwrap_or((0.0, 1.0));
         let y = |value| {
             self.price_top + (top - value) / (top - bottom) * (self.price_bottom - self.price_top)
         };
-        let width = (88.0 / range.len as f64 * 0.65).min(1.2);
+        let width = (WIDTH_PERCENT / range.len as f64 * 0.65).min(1.2);
         for (index, day) in self.days.iter().enumerate() {
             let show = range.indices().contains(&index);
             let x = range.x(index);
@@ -267,6 +311,9 @@ impl Chart {
                 }
             }
         }
+    }
+
+    fn draw_price_ticks(&self) {
         for (i, line) in self.price_ticks.iter().enumerate() {
             let show = self.bounds.is_some();
             display(line, show);
@@ -275,7 +322,7 @@ impl Chart {
             {
                 for label in [left, right] {
                     display(&label, show);
-                    if show {
+                    if let Some((bottom, top)) = self.bounds {
                         label.set_text_content(Some(&format!(
                             "{:.2}",
                             top - i as f64 / 4.0 * (top - bottom)
@@ -284,6 +331,10 @@ impl Chart {
                 }
             }
         }
+    }
+
+    fn draw_time_axis(&self) {
+        let range = self.range;
         let count = self.time_labels.len().min(range.len).min(6);
         for (i, label) in self.time_labels.iter().enumerate() {
             display(label, i < count);
@@ -310,7 +361,6 @@ impl Chart {
             .set_text_content(Some(&format!("{first} — {last}")));
         set(&self.svg, "data-visible-start", first);
         set(&self.svg, "data-visible-end", last);
-        self.clear_hover();
     }
 
     fn pointer_fraction(&self, x: i32) -> f64 {
@@ -318,7 +368,9 @@ impl Chart {
         if bounds.width() <= 0.0 {
             return 0.5;
         }
-        (((f64::from(x) - bounds.left()) / bounds.width() - 0.06) / 0.88).clamp(0.0, 1.0)
+        (((f64::from(x) - bounds.left()) / bounds.width() - LEFT_PERCENT / 100.0)
+            / (WIDTH_PERCENT / 100.0))
+            .clamp(0.0, 1.0)
     }
 
     fn clear_hover(&self) {
@@ -354,7 +406,10 @@ impl Chart {
         percent(&self.cursor, "x2", self.range.x(index));
         visibility(&self.cursor, true);
 
-        let y = f64::from(y) - self.svg.get_bounding_client_rect().top();
+        self.show_crosshair(f64::from(y) - self.svg.get_bounding_client_rect().top());
+    }
+
+    fn show_crosshair(&self, y: f64) {
         if let Some((bottom, top)) = self.bounds
             && (self.price_top..=self.price_bottom).contains(&y)
         {

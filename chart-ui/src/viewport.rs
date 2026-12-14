@@ -2,6 +2,10 @@
 
 use std::ops::Range;
 
+// Match the plot area of the server-rendered SVG, excluding both axis margins.
+pub(crate) const LEFT_PERCENT: f64 = 6.0;
+pub(crate) const WIDTH_PERCENT: f64 = 88.0;
+
 #[derive(Clone, Copy)]
 pub(crate) struct Viewport {
     pub start: usize,
@@ -21,7 +25,7 @@ impl Viewport {
     }
 
     pub fn x(self, index: usize) -> f64 {
-        6.0 + (index as f64 - self.start as f64 + 0.5) / self.len as f64 * 88.0
+        LEFT_PERCENT + (index as f64 - self.start as f64 + 0.5) / self.len as f64 * WIDTH_PERCENT
     }
 
     pub fn at(self, fraction: f64) -> usize {
@@ -34,6 +38,7 @@ impl Viewport {
 
     pub fn zoom(self, count: usize, factor: f64, anchor: f64) -> Self {
         let len = ((self.len as f64 * factor).round() as usize).clamp(1, count);
+        // Keep the date under the pointer fixed as the visible span changes.
         let start = self.start as f64 + anchor * (self.len as f64 - len as f64);
         Self::bounded(count, start, len)
     }

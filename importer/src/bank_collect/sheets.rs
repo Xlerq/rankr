@@ -4,7 +4,7 @@ use anyhow::{Context, Result, bail, ensure};
 use calamine::{Cell, Data, DataRef, DataType, Reader, Sheets, open_workbook_auto_from_rs};
 use rust_decimal::Decimal;
 
-use super::{Bank, Quarter};
+use super::{BankId, Quarter};
 
 pub(super) struct Financials {
     pub net_income_ttm_pln_m: Decimal,
@@ -46,15 +46,15 @@ impl Workbook {
         .with_context(|| format!("reading worksheet {name}"))
     }
 
-    pub fn financials(&mut self, bank: Bank, quarter: Quarter) -> Result<Financials> {
-        let f = match bank {
-            Bank::Alior => self.alior(quarter),
-            Bank::Erste => self.erste(quarter),
-            Bank::MBank => self.mbank(quarter),
-            Bank::Pekao => self.pekao(quarter),
-            Bank::Pko => self.pko(quarter),
+    pub fn financials(&mut self, bank: BankId, quarter: Quarter) -> Result<Financials> {
+        let result = match bank {
+            BankId::Alior => self.alior(quarter),
+            BankId::Erste => self.erste(quarter),
+            BankId::MBank => self.mbank(quarter),
+            BankId::Pekao => self.pekao(quarter),
+            BankId::Pko => self.pko(quarter),
         };
-        f.with_context(|| format!("reading {} workbook for {}", bank.code(), quarter.end()))
+        result.with_context(|| format!("reading {} workbook for {}", bank.code(), quarter.end()))
     }
 
     fn alior(&mut self, q: Quarter) -> Result<Financials> {
@@ -64,10 +64,10 @@ impl Workbook {
         let ttm = ttm_income(
             &income,
             q,
-            Bank::Alior,
+            BankId::Alior,
             &["net profit attributable to equity holders of the parent"],
         )?;
-        let col = income.period(q, Bank::Alior)?;
+        let col = income.period(q, BankId::Alior)?;
         let income_labels = [
             "net interest income",
             "net fee and commission income",
@@ -79,7 +79,8 @@ impl Workbook {
         let revenue = income_labels
             .into_iter()
             .try_fold(Decimal::ZERO, |sum, label| {
-                Ok::<_, anyhow::Error>(sum + income.value(&[label], col)?)
+                sum.checked_add(income.value(&[label], col)?)
+                    .context("quarterly income exceeds Decimal precision")
             })?;
         let costs = income
             .value(&["general administrative expenses"], col)?
@@ -87,12 +88,13 @@ impl Workbook {
         let ratio_col = ratios.tagged_column(&[alior_label(q, true)])?;
         Ok(Financials {
             net_income_ttm_pln_m: ttm / Decimal::ONE_THOUSAND,
-            equity_pln_m: balance.value(&["equity"], balance.period(q, Bank::Alior)?)?
+            equity_pln_m: balance.value(&["equity"], balance.period(q, BankId::Alior)?)?
                 / Decimal::ONE_THOUSAND,
-            equity_year_ago_pln_m: balance
-                .value(&["equity"], balance.period(previous_year(q), Bank::Alior)?)?
-                / Decimal::ONE_THOUSAND,
-            npl_pct: (ratios.value(&["npl"], ratio_col)? * Decimal::ONE_HUNDRED).round_dp(2),
+            equity_year_ago_pln_m: balance.value(
+                &["equity"],
+                balance.period(previous_year(q), BankId::Alior)?,
+            )? / Decimal::ONE_THOUSAND,
+            npl_pct: ratios.percentage(&["npl"], ratio_col, 2)?,
             cost_income_pct: Some(cost_income(costs, revenue)?.round_dp(1)),
         })
     }
@@ -104,7 +106,7 @@ impl Workbook {
         let ttm = ttm_income(
             &income,
             q,
-            Bank::Erste,
+            BankId::Erste,
             &[
                 "zysk/strata za okres należna akcjonariuszom jednostki dominującej",
                 "attributable to owners of the parent entity",
@@ -119,9 +121,7 @@ impl Workbook {
             equity_year_ago_pln_m: balance
                 .value(&equity, balance.date_column(previous_year(q))?)?
                 / Decimal::ONE_THOUSAND,
-            npl_pct: (ratios.value(&["npl ratio 2)", "npl ratio"], ratio_col)?
-                * Decimal::ONE_HUNDRED)
-                .round_dp(2),
+            npl_pct: ratios.percentage(&["npl ratio 2)", "npl ratio"], ratio_col, 2)?,
             cost_income_pct: None,
         })
     }
@@ -129,11 +129,11 @@ impl Workbook {
     fn mbank(&mut self, q: Quarter) -> Result<Financials> {
         let figures = self.sheet(&["Key data"])?;
         let balance = self.sheet(&["BS"])?;
-        let col = figures.period(q, Bank::MBank)?;
+        let col = figures.period(q, BankId::MBank)?;
         let ttm = ttm_income(
             &figures,
             q,
-            Bank::MBank,
+            BankId::MBank,
             &["net result attributable to owners of mbank s.a."],
         )?;
         let costs = figures.value(&["total costs"], col)?.abs();
@@ -145,8 +145,7 @@ impl Workbook {
             equity_year_ago_pln_m: balance
                 .value(&equity, balance.date_column(previous_year(q))?)?
                 / Decimal::ONE_THOUSAND,
-            npl_pct: (figures.value(&["npl ratio#", "npl ratio"], col)? * Decimal::ONE_HUNDRED)
-                .round_dp(1),
+            npl_pct: figures.percentage(&["npl ratio#", "npl ratio"], col, 1)?,
             cost_income_pct: Some(cost_income(costs, revenue)?.round_dp(1)),
         })
     }
@@ -155,23 +154,20 @@ impl Workbook {
         let income = self.sheet(&["P&L_RZiS"])?;
         let balance = self.sheet(&["Balance sheet_Bilans"])?;
         let ratios = self.sheet(&["Ratios_Wskaźniki"])?;
-        let col = ratios.period(q, Bank::Pekao)?;
+        let col = ratios.period(q, BankId::Pekao)?;
         let equity = ["equity attributable to equity holders of the bank"];
         Ok(Financials {
             net_income_ttm_pln_m: ttm_income(
                 &income,
                 q,
-                Bank::Pekao,
+                BankId::Pekao,
                 &["1. attributable to equity holders of the bank"],
             )?,
             equity_pln_m: balance.value(&equity, balance.pekao_column(q, true)?)?,
             equity_year_ago_pln_m: balance
                 .value(&equity, balance.pekao_column(previous_year(q), true)?)?,
-            npl_pct: (ratios.value(&["npl ratio"], col)? * Decimal::ONE_HUNDRED).round_dp(6),
-            cost_income_pct: Some(
-                (ratios.value(&["cost/income (inc. bgf)"], col)? * Decimal::ONE_HUNDRED)
-                    .round_dp(6),
-            ),
+            npl_pct: ratios.percentage(&["npl ratio"], col, 6)?,
+            cost_income_pct: Some(ratios.percentage(&["cost/income (inc. bgf)"], col, 6)?),
         })
     }
 
@@ -181,27 +177,28 @@ impl Workbook {
             "1_Podstawowe dane_Key data",
         ])?;
         let balance = self.sheet(&["8_Bilans_Balance sheet_new", "8_Bilans_Balance sheet"])?;
-        let col = figures.period(q, Bank::Pko)?;
+        let col = figures.period(q, BankId::Pko)?;
         let equity = ["capital and reserves attributable to equity holders of the parent company"];
         Ok(Financials {
             net_income_ttm_pln_m: ttm_income(
                 &figures,
                 q,
-                Bank::Pko,
+                BankId::Pko,
                 &["net profit attributable to the parent company"],
             )?,
             equity_pln_m: balance.value(&equity, balance.date_column(q)?)?,
             equity_year_ago_pln_m: balance
                 .value(&equity, balance.date_column(previous_year(q))?)?,
-            npl_pct: (figures.value(
+            npl_pct: figures.percentage(
                 &["share of loans with recognized impairment in gross loans (3)"],
                 col,
-            )? * Decimal::ONE_HUNDRED)
-                .round_dp(2),
-            cost_income_pct: Some(
-                (figures.value(&["cost-to-income ratio, quarterly"], col)? * Decimal::ONE_HUNDRED)
-                    .round_dp(1),
-            ),
+                2,
+            )?,
+            cost_income_pct: Some(figures.percentage(
+                &["cost-to-income ratio, quarterly"],
+                col,
+                1,
+            )?),
         })
     }
 }
@@ -230,13 +227,13 @@ where
 }
 
 impl Sheet {
-    fn period(&self, q: Quarter, bank: Bank) -> Result<u32> {
+    fn period(&self, q: Quarter, bank: BankId) -> Result<u32> {
         match bank {
-            Bank::Alior => self.tagged_column(&[alior_label(q, false)]),
-            Bank::Erste => self.tagged_column(&[format!("{}q{}", q.number, q.year)]),
-            Bank::MBank => self.tagged_column(&[format!("q{}{}", q.number, q.year)]),
-            Bank::Pko => self.tagged_column(&[format!("q{}'{:02}", q.number, q.year % 100)]),
-            Bank::Pekao => self.pekao_column(q, false),
+            BankId::Alior => self.tagged_column(&[alior_label(q, false)]),
+            BankId::Erste => self.tagged_column(&[format!("{}q{}", q.number, q.year)]),
+            BankId::MBank => self.tagged_column(&[format!("q{}{}", q.number, q.year)]),
+            BankId::Pko => self.tagged_column(&[format!("q{}'{:02}", q.number, q.year % 100)]),
+            BankId::Pekao => self.pekao_column(q, false),
         }
     }
 
@@ -316,6 +313,13 @@ impl Sheet {
             .with_context(|| format!("missing Erste ratio column for {}", q.end()))
     }
 
+    fn percentage(&self, labels: &[&str], column: u32, places: u32) -> Result<Decimal> {
+        self.value(labels, column)?
+            .checked_mul(Decimal::ONE_HUNDRED)
+            .map(|value| value.round_dp(places))
+            .context("percentage exceeds Decimal precision")
+    }
+
     fn value(&self, labels: &[&str], column: u32) -> Result<Decimal> {
         // The labels are confined to the first columns. For duplicated bilingual
         // labels use the first matching row with a numeric value.
@@ -370,10 +374,11 @@ fn previous_year(q: Quarter) -> Quarter {
     }
 }
 
-fn ttm_income(sheet: &Sheet, q: Quarter, bank: Bank, labels: &[&str]) -> Result<Decimal> {
+fn ttm_income(sheet: &Sheet, q: Quarter, bank: BankId, labels: &[&str]) -> Result<Decimal> {
     (q.serial() - 3..=q.serial()).try_fold(Decimal::ZERO, |sum, serial| {
         let column = sheet.period(Quarter::from_serial(serial), bank)?;
-        Ok(sum + sheet.value(labels, column)?)
+        sum.checked_add(sheet.value(labels, column)?)
+            .context("annual income exceeds Decimal precision")
     })
 }
 

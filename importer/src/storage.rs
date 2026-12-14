@@ -26,23 +26,22 @@ impl ArchivedFetch {
         self.directory.join("raw.json")
     }
 
-    /// A failed parse leaves raw.json available for offline recovery.
-    pub fn save_snapshot(&self, snapshot: &FundamentalSnapshot) -> Result<PathBuf> {
-        let path = self.directory.join("fundamentals.json");
-        write_json(&path, snapshot)?;
+    fn save(&self, name: &str, data: &impl Serialize) -> Result<PathBuf> {
+        let path = self.directory.join(name);
+        write_json(&path, data)?;
         Ok(path)
+    }
+
+    pub fn save_snapshot(&self, snapshot: &FundamentalSnapshot) -> Result<PathBuf> {
+        self.save("fundamentals.json", snapshot)
     }
 
     pub fn save_history(&self, history: &DailyPriceHistory) -> Result<PathBuf> {
-        let path = self.directory.join("history.json");
-        write_json(&path, history)?;
-        Ok(path)
+        self.save("history.json", history)
     }
 
     pub fn save_shorts(&self, snapshot: &ShortsSnapshot) -> Result<PathBuf> {
-        let path = self.directory.join("shorts.json");
-        write_json(&path, snapshot)?;
-        Ok(path)
+        self.save("shorts.json", snapshot)
     }
 
     pub fn save_company_shorts(&self, snapshot: &ShortsSnapshot) -> Result<PathBuf> {
@@ -51,11 +50,9 @@ impl ArchivedFetch {
         Self { directory }.save_shorts(snapshot)
     }
 
-    /// The first response is raw.json; subsequent pages are saved before parsing too.
+    /// Page one is stored in `raw.json`.
     pub fn save_raw_page(&self, page: usize, raw: &RawDocument) -> Result<PathBuf> {
-        let path = self.directory.join(format!("raw_page_{page}.json"));
-        write_json(&path, raw)?;
-        Ok(path)
+        self.save(&format!("raw_page_{page}.json"), raw)
     }
 
     pub fn save_error(&self, error: &str) -> Result<()> {
@@ -67,7 +64,7 @@ impl ArchivedFetch {
     }
 }
 
-/// Archive raw data first, e.g. 2026-10-18_KGHM_history/raw.json.
+/// Retain the source response so a failed parse can be retried offline.
 pub fn archive_raw(root: &Path, raw: &RawDocument) -> Result<ArchivedFetch> {
     fs::create_dir_all(root)?;
     let name = archive_name(raw);
@@ -176,7 +173,7 @@ pub(crate) fn replace_json(path: &Path, value: &impl Serialize) -> Result<()> {
     Ok(())
 }
 
-fn json_file(path: &Path, value: &impl Serialize) -> Result<NamedTempFile> {
+pub(crate) fn json_file(path: &Path, value: &impl Serialize) -> Result<NamedTempFile> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     let mut temporary = NamedTempFile::new_in(parent)?;
     serde_json::to_writer_pretty(&mut temporary, value).context("encoding archive JSON")?;

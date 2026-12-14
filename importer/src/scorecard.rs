@@ -1,17 +1,17 @@
 //! Shared company scoring and the data used to explain it on the scorecard.
 
-use std::{collections::BTreeMap, path::Path};
+use std::{collections::BTreeMap, path::PathBuf, sync::LazyLock};
 
-use anyhow::{Context, ensure};
+use anyhow::Context;
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 
 use crate::{
-    archive::{SkippedFile, latest_by_company, latest_eligible_by_company},
+    archive::{SkippedFile, read_json},
     bank_fundamentals::BankPoints,
     charts::OhlcCandle,
-    company_archive::{ArchiveIndex, CompanyCode, CompanyFiles, SavedScore, read_json},
+    company_archive::{ArchiveIndex, CompanyCode, CompanyFiles, SavedScore},
     fundamental_points::{self, FundamentalPoints},
     fundamental_ratios,
     history::GicsEntry,
@@ -39,39 +39,35 @@ pub(crate) struct HistoricalNetMargin {
 }
 
 #[derive(Deserialize)]
-struct AnnualMarginInput<'a> {
-    code: &'a str,
+struct AnnualReport {
+    code: String,
     period_end: NaiveDate,
     observed_on: NaiveDate,
     revenue: Option<Decimal>,
     net_income_parent: Option<Decimal>,
 }
 
+static ANNUAL_REPORTS: LazyLock<Vec<AnnualReport>> = LazyLock::new(|| {
+    let source = include_bytes!("../../research/gics-norms/observations.csv");
+    csv::Reader::from_reader(source.as_slice())
+        .into_deserialize()
+        .collect::<Result<_, _>>()
+        .expect("bundled financial history")
+});
+
 fn historical_net_margin(code: &str, as_of: NaiveDate) -> Option<HistoricalNetMargin> {
-    let mut csv = csv::Reader::from_reader(
-        include_bytes!("../../research/gics-norms/observations.csv").as_slice(),
-    );
-    let mut record = csv::StringRecord::new();
-    let headers = csv
-        .headers()
-        .expect("bundled financial history headers")
-        .clone();
     let mut ratios = Vec::new();
-    while csv
-        .read_record(&mut record)
-        .expect("bundled financial history row")
-    {
-        let row: AnnualMarginInput<'_> = record
-            .deserialize(Some(&headers))
-            .expect("bundled financial history values");
-        if row.code == code && row.period_end < as_of && row.observed_on <= as_of {
-            let ratio = row
-                .net_income_parent
-                .zip(row.revenue.filter(|revenue| *revenue > Decimal::ZERO))
-                .and_then(|(net, revenue)| net.checked_div(revenue));
-            ratios.push((row.period_end.year(), ratio));
+    for row in ANNUAL_REPORTS.iter() {
+        if row.code != code || row.period_end >= as_of || row.observed_on > as_of {
+            continue;
         }
+        let ratio = row
+            .net_income_parent
+            .zip(row.revenue.filter(|revenue| *revenue > Decimal::ZERO))
+            .and_then(|(net, revenue)| net.checked_div(revenue));
+        ratios.push((row.period_end.year(), ratio));
     }
+    // The three most recent reports must be consecutive and complete.
     ratios.sort_unstable_by_key(|(year, _)| *year);
     let [.., (first, Some(a)), (middle, Some(b)), (last, Some(c))] = ratios.as_slice() else {
         return None;
@@ -134,7 +130,7 @@ impl CompanyInputs {
         bank: Option<BankPoints>,
         as_of: NaiveDate,
     ) -> CompanyScores {
-        let (newer_shorts, older_shorts) = ranking::shorts_pair(&self.shorts, as_of);
+        let (newer_shorts, older_shorts) = sentiment::weekly_pair(self.shorts.iter(), as_of);
         let fundamental_score = if gics.is_bank() {
             bank.as_ref().and_then(BankPoints::total)
         } else {
@@ -146,7 +142,7 @@ impl CompanyInputs {
             .technical
             .as_ref()
             .and_then(|score| score.technical_score);
-        let sentiment_score = sentiment::score(older_shorts.as_ref(), newer_shorts.as_ref());
+        let sentiment_score = sentiment::score(older_shorts, newer_shorts);
         CompanyScores {
             row: RankingRow {
                 code: code.to_owned(),
@@ -164,8 +160,8 @@ impl CompanyInputs {
             bank,
             is_bank: gics.is_bank(),
             technical: self.technical,
-            newer_shorts,
-            older_shorts,
+            newer_shorts: newer_shorts.cloned(),
+            older_shorts: older_shorts.cloned(),
         }
     }
 }
@@ -194,10 +190,11 @@ pub(crate) fn load(index: &ArchiveIndex, code: &str, as_of: NaiveDate) -> Option
         })
         .collect();
     candles.sort_by_key(|candle| candle.date);
-    let bank = gics
-        .is_bank()
-        .then(|| index.banks.scores(as_of).remove(code))
-        .flatten();
+    let bank = if gics.is_bank() {
+        index.banks.scores(as_of).remove(code)
+    } else {
+        None
+    };
     let currency = inputs
         .history
         .take()
@@ -215,9 +212,11 @@ pub(crate) fn load(index: &ArchiveIndex, code: &str, as_of: NaiveDate) -> Option
             .cloned()
             .collect(),
         closes,
-        historical_net_margin: (gics.gics_industry_group_code == 5020)
-            .then(|| historical_net_margin(code, as_of))
-            .flatten(),
+        historical_net_margin: if gics.gics_industry_group_code == 5020 {
+            historical_net_margin(code, as_of)
+        } else {
+            None
+        },
         is_game_publisher: gics.is_game_publisher,
     })
 }
@@ -243,95 +242,116 @@ fn read_inputs(
     as_of: NaiveDate,
     skipped: &mut Vec<SkippedFile>,
 ) -> CompanyInputs {
-    let fundamental = latest_eligible_by_company(
-        files.fundamentals.iter().cloned(),
-        skipped,
-        |path| {
-            read_company::<FundamentalReport>(path, "fundamentals", code, |report| {
-                &report.instrument.code
-            })
-        },
-        |report| (&report.instrument.code, report.fetched_at),
-        |report| report.fetched_at.date_naive() <= as_of,
-    )
-    .remove(code)
-    .and_then(|(source_file, report)| {
-        let scored = fundamental_ratios::calculate(&report.fundamentals).and_then(|ratios| {
-            fundamental_points::score_for_group(ratios, &report.fundamentals, gics, as_of)
-        });
-        match scored {
-            Ok(points) => Some((points, report)),
-            Err(error) => {
-                skipped.push(SkippedFile {
-                    source_file,
-                    reason: format!("{code}: {error}"),
-                });
-                None
-            }
-        }
-    });
-    let selected = latest_by_company(
-        files.histories.iter().cloned(),
-        skipped,
-        |path| read_company::<History>(path, "history", code, |history| &history.instrument.code),
-        |history| (&history.instrument.code, history.fetched_at),
-    )
-    .remove(code);
+    let fundamental = read_fundamentals(files, code, gics, as_of, skipped);
     let mut history = None;
     let mut closes = Vec::new();
     let mut technical = None;
-    if let Some((source_file, mut selected)) = selected {
+    if let Some((source_file, mut selected)) =
+        latest_report::<History>(&files.histories, skipped, code, "history", |history| {
+            (&history.instrument.code, Some(history.fetched_at))
+        })
+    {
         selected.candles.retain(|candle| !candle.is_placeholder());
         if code == "PZU" && selected.currency == "PLN" {
-            let mut repairs: BTreeMap<_, _> = verified_pzu_candles()
-                .iter()
-                .take_while(|candle| candle.date <= as_of)
-                .map(|candle| (candle.date, candle))
-                .collect();
-            for candle in selected
-                .candles
-                .iter()
-                .filter(|candle| candle.has_valid_ohlc())
-            {
-                repairs.remove(&candle.close.date);
-            }
-            selected
-                .candles
-                .retain(|candle| !repairs.contains_key(&candle.close.date));
-            selected
-                .candles
-                .extend(repairs.into_values().map(HistoryCandle::from));
+            selected.fill_pzu_gaps(as_of);
         }
         closes.extend(selected.candles.iter().map(|candle| candle.close.clone()));
         match technical::score(&closes, as_of) {
             Ok(score) => technical = Some(score),
-            Err(error) => skipped.push(SkippedFile {
+            Err(error) => skipped.push(SkippedFile::new(
                 source_file,
-                reason: format!("{code}: {error}"),
-            }),
+                format_args!("{code}: {error}"),
+            )),
         }
         history = Some(selected);
     }
-    let shorts = ranking::read_shorts_files(&files.shorts, code, skipped);
     CompanyInputs {
         fundamental,
         history,
         technical,
         closes,
-        shorts,
+        shorts: files.shorts_snapshots(code, skipped),
     }
 }
 
-fn read_company<T: serde::de::DeserializeOwned>(
-    path: &Path,
-    kind: &str,
+impl History {
+    fn fill_pzu_gaps(&mut self, as_of: NaiveDate) {
+        // A valid source candle always takes precedence over a repair.
+        let mut repairs: BTreeMap<_, _> = verified_pzu_candles()
+            .iter()
+            .take_while(|candle| candle.date <= as_of)
+            .map(|candle| (candle.date, candle))
+            .collect();
+        for candle in self.candles.iter().filter(|candle| candle.has_valid_ohlc()) {
+            repairs.remove(&candle.close.date);
+        }
+        self.candles
+            .retain(|candle| !repairs.contains_key(&candle.close.date));
+        self.candles
+            .extend(repairs.into_values().map(HistoryCandle::from));
+    }
+}
+
+fn read_fundamentals(
+    files: &CompanyFiles,
     code: &str,
-    company: impl Fn(&T) -> &str,
-) -> anyhow::Result<T> {
-    let input = read_json(path).with_context(|| format!("invalid {kind} JSON"))?;
-    ensure!(
-        company(&input) == code,
-        "unexpected company code in {kind} file"
-    );
-    Ok(input)
+    gics: &GicsEntry,
+    as_of: NaiveDate,
+    skipped: &mut Vec<SkippedFile>,
+) -> Option<(FundamentalPoints, FundamentalReport)> {
+    let (path, report) = latest_report::<FundamentalReport>(
+        &files.fundamentals,
+        skipped,
+        code,
+        "fundamentals",
+        |report| {
+            let time = report.fetched_at;
+            (
+                &report.instrument.code,
+                (time.date_naive() <= as_of).then_some(time),
+            )
+        },
+    )?;
+    let result = fundamental_ratios::calculate(&report.fundamentals).and_then(|ratios| {
+        fundamental_points::score_for_group(ratios, &report.fundamentals, gics, as_of)
+    });
+    match result {
+        Ok(points) => Some((points, report)),
+        Err(error) => {
+            skipped.push(SkippedFile::new(path, format_args!("{code}: {error}")));
+            None
+        }
+    }
+}
+
+// Files are already grouped by company. Equal timestamps keep the first lexical path.
+fn latest_report<T: serde::de::DeserializeOwned>(
+    paths: &[PathBuf],
+    skipped: &mut Vec<SkippedFile>,
+    code: &str,
+    kind: &str,
+    identify: impl Fn(&T) -> (&str, Option<DateTime<Utc>>),
+) -> Option<(PathBuf, T)> {
+    let mut latest_time = None;
+    let mut latest = None;
+    for path in paths {
+        let report = match read_json::<T>(path).with_context(|| format!("invalid {kind} JSON")) {
+            Ok(report) => report,
+            Err(error) => {
+                skipped.push(SkippedFile::new(path, error));
+                continue;
+            }
+        };
+        let (actual_code, time) = identify(&report);
+        if actual_code != code {
+            skipped.push(SkippedFile::new(
+                path,
+                format_args!("unexpected company code in {kind} file"),
+            ));
+        } else if time > latest_time {
+            latest_time = time;
+            latest = Some((path.clone(), report));
+        }
+    }
+    latest
 }

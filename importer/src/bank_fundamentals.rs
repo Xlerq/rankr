@@ -12,7 +12,7 @@ use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use crate::{gics_norms, history::GicsEntry};
+use crate::{archive::read_json, gics_norms, history::GicsEntry};
 
 pub(crate) const BANKS: u16 = 4010;
 const REPORTS_FILE: &str = "bank_fundamentals.csv";
@@ -43,13 +43,18 @@ impl BankReport {
         ));
         ensure!(self.published > self.quarter_end);
         ensure!(self.equity_pln_m > Decimal::ZERO && self.equity_year_ago_pln_m > Decimal::ZERO);
+        // Leave headroom for computing medians and differences without overflow.
+        let limit = Decimal::from(1_000_000);
         for value in [
             self.npl_pct,
             self.cet1_pct,
             self.required_cet1_pct,
             self.cost_income_pct,
         ] {
-            ensure!(value >= Decimal::ZERO);
+            ensure!(
+                (Decimal::ZERO..=limit).contains(&value),
+                "percentage out of range"
+            );
         }
         for source in [
             &self.financial_source,
@@ -68,19 +73,7 @@ impl BankReport {
             .and_then(|mean_equity| self.net_income_ttm_pln_m.checked_div(mean_equity))
             .and_then(|ratio| ratio.checked_mul(Decimal::ONE_HUNDRED))
             .context("ROE exceeds Decimal precision")?;
-        // Decimal values near its maximum could overflow when measuring a median or a delta.
-        ensure!(
-            roe.abs() <= Decimal::from(1_000_000)
-                && [
-                    self.npl_pct,
-                    self.cet1_pct,
-                    self.required_cet1_pct,
-                    self.cost_income_pct
-                ]
-                .into_iter()
-                .all(|value| value <= Decimal::from(1_000_000)),
-            "percentage out of range"
-        );
+        ensure!(roe.abs() <= limit, "percentage out of range");
         Ok([
             roe,
             self.npl_pct,
@@ -116,6 +109,12 @@ impl BankPoints {
 struct Observation {
     report: BankReport,
     values: [Decimal; 4],
+}
+
+// Publication dates have no time of day. A report becomes eligible on the next UTC day.
+fn published_before(revisions: &[Observation], as_of: NaiveDate) -> Option<&Observation> {
+    let end = revisions.partition_point(|row| row.report.published < as_of);
+    revisions[..end].last()
 }
 
 pub(crate) struct BankReports {
@@ -154,10 +153,8 @@ impl BankReports {
                     if path.extension().is_none_or(|ext| ext != "json") {
                         continue;
                     }
-                    let added = (|| {
-                        let report = serde_json::from_reader(File::open(&path)?)?;
-                        reports.insert(report, classifications, true)
-                    })();
+                    let added = read_json(&path)
+                        .and_then(|report| reports.insert(report, classifications, true));
                     if let Err(error) = added {
                         eprintln!("{}: {error:#}", path.display());
                     }
@@ -228,33 +225,41 @@ impl BankReports {
             .is_some_and(|row| row.report.published <= today)
     }
 
-    /// Use each bank's latest eligible quarter for frozen norms and a common quarter for legacy scores.
-    /// The CSV records publication dates, so the effective date is the next day.
     pub fn scores(&self, as_of: NaiveDate) -> BTreeMap<String, BankPoints> {
-        if as_of >= gics_norms::FROZEN_ON {
-            let benchmarks = gics_norms::BANKS.map(|metric| gics_norms::benchmark(BANKS, metric));
-            let mut scored = BTreeMap::new();
-            for banks in self.periods.values().rev() {
-                for (code, revisions) in banks {
-                    let end = revisions.partition_point(|row| row.report.published < as_of);
-                    if let Some(row) = revisions[..end].last() {
-                        scored.entry(code.clone()).or_insert_with(|| BankPoints {
+        if as_of < gics_norms::FROZEN_ON {
+            return self.common_quarter_scores(as_of);
+        }
+        let benchmarks = gics_norms::BANKS.map(|metric| gics_norms::benchmark(BANKS, metric));
+        let mut scored = BTreeMap::new();
+        // Banks publish at different times. Select the most recent report for each bank.
+        for banks in self.periods.values().rev() {
+            for (code, revisions) in banks {
+                if scored.contains_key(code) {
+                    continue;
+                }
+                if let Some(row) = published_before(revisions, as_of) {
+                    scored.insert(
+                        code.clone(),
+                        BankPoints {
                             report: row.report.clone(),
                             metrics: score(row.values, benchmarks),
                             uses_gics_benchmarks: true,
-                        });
-                    }
+                        },
+                    );
                 }
             }
-            return scored;
+            if scored.len() == self.bank_count {
+                break;
+            }
         }
+        scored
+    }
+
+    fn common_quarter_scores(&self, as_of: NaiveDate) -> BTreeMap<String, BankPoints> {
         for banks in self.periods.values().rev() {
             let cohort: Vec<_> = banks
                 .values()
-                .filter_map(|revisions| {
-                    let end = revisions.partition_point(|row| row.report.published < as_of);
-                    revisions[..end].last()
-                })
+                .filter_map(|revisions| published_before(revisions, as_of))
                 .collect();
             if cohort.is_empty() || cohort.len() != self.bank_count {
                 continue;
@@ -269,6 +274,7 @@ impl BankReports {
                     values[mid]
                 }
             });
+            let benchmarks = legacy_benchmarks(medians);
             return cohort
                 .into_iter()
                 .map(|row| {
@@ -276,7 +282,7 @@ impl BankReports {
                         row.report.code.clone(),
                         BankPoints {
                             report: row.report.clone(),
-                            metrics: score(row.values, legacy_benchmarks(medians)),
+                            metrics: score(row.values, benchmarks),
                             uses_gics_benchmarks: false,
                         },
                     )
