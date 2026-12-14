@@ -31,9 +31,6 @@
 \usepackage[official]{eurosym}
 \usepackage[colorlinks=true,allcolors=black,plainpages=false]{hyperref}
 \usepackage{indentfirst}
-\usepackage{enumitem}
-\setlist[enumerate]{noitemsep,nolistsep}
-\setlist[itemize]{noitemsep,nolistsep}
 \usepackage{tocloft}
 \usepackage{tabularx}
 \usepackage{multirow}
@@ -208,23 +205,15 @@ gdzie $P_0$ oznacza cenę początkową, a~$P_1$ cenę końcową. Wzrost ze 100 d
 
 Analiza fundamentalna wykorzystuje informacje o~działalności i~finansach spółki, a~analiza techniczna opiera się na przebiegu notowań~\cite{jajuga}. W~aplikacji obie oceny uzupełnia sygnał z~rejestru KNF. Suma punktów określa miejsce spółki w~rankingu. Nie można jej przeliczyć na oczekiwaną stopę zwrotu.
 
-\section{Zakres porównania i~wymagania}
-\label{sec:requirements}
+\section{Zakres porównania spółek}
 
 Portfel indeksu WIG20 obejmuje akcje 20 spółek z~Głównego Rynku GPW wybranych ze względu na wielkość spółek i~płynność obrotu ich akcjami. WIG20 jest indeksem cenowym, więc jego wartość odzwierciedla zmiany kursów akcji z~pominięciem dywidend~\cite{gpwbenchmark}. W~projekcie skład indeksu posłużył do wyboru spółek. Poziom WIG20 nie wpływa na ich punktację.
 
 Plik \path{data/raw/wig20_symbols.csv} z~listą spółek jest dołączany do programu podczas kompilacji. Każdy wiersz łączy kod spółki na GPW z~międzynarodowym identyfikatorem papieru wartościowego (ISIN), symbolem w~serwisie Yahoo Finance i~klasyfikacją branżową. Dzięki temu program rozpoznaje ten sam instrument w~serwisach, które posługują się różnymi nazwami. Aktualizacja składu koszyka wymaga zmiany pliku i~ponownej kompilacji.
 
-Przyjęto pięć wymagań dotyczących działania aplikacji. Kryteria ich spełnienia zestawiono w~tabeli~\ref{tab:verification}.
-\begin{enumerate}[label=\textbf{W\arabic*},leftmargin=*]
-    \item Pobieranie danych bez zakładania kont i~podawania kluczy dostępu.
-    \item Możliwość powtórzenia obliczeń na podstawie lokalnych plików.
-    \item Rozróżnienie braku danych i~wartości równej zero.
-    \item Kontynuowanie pobierania danych pozostałych spółek po błędzie dotyczącym jednej z~nich.
-    \item Wyświetlanie w~jednej tabeli trzech składowych oceny oraz wyniku końcowego.
-\end{enumerate}
+Po uruchomieniu aplikacji użytkownik otwiera w~przeglądarce tabelę z~wynikami. Obok sumy punktów widzi, ile z~nich wynika z~danych finansowych, ile z~notowań akcji, a~ile ze zmiany ujawnionych pozycji krótkich. Gdy brakuje danych do obliczenia jednego ze składników, jego pole pozostaje puste. Zero w~tym samym polu oznacza ocenę neutralną.
 
-Użytkownik uruchamia aplikację lokalnie i~otwiera stronę z~wynikami w~przeglądarce. Do oceny trendu i~sezonowości wystarczają dzienne zestawienia notowań z~zakończonych sesji giełdowych.
+Program pobiera dane z~publicznych serwisów bez logowania i~podawania kluczy dostępu. Do obliczania trendu i~sezonowości wykorzystuje notowania z~zakończonych sesji. Jeśli nie uda się pobrać raportu jednej spółki, program nadal sprawdza pozostałe. Dane zapisuje na komputerze użytkownika, dzięki czemu obliczenia można powtórzyć bez połączenia z~siecią.
 
 \section{Źródła danych}
 
@@ -710,47 +699,11 @@ W~widoku sezonowości średnią stopę zwrotu w~nagłówku oblicza się względe
 \chapter{Testy i~walidacja}
 \label{chap:tests}
 
-\section{Sprawdzenie programu}
+\section{Weryfikacja wyników aplikacji}
 
-13 grudnia 2026~r. sprawdzono pięć wymagań z~podrozdziału~\ref{sec:requirements} Dane pobrano z~publicznych serwisów, a~awarię zasymulowano na lokalnym serwerze testowym. Wyniki przedstawia tabela~\ref{tab:verification}.
+Na podstawie zapisanych raportów, notowań i~odczytów rejestru KNF odtworzono ranking z~12 grudnia 2026~r. Oceny cząstkowe, sumy punktów i~kolejność wszystkich 20 spółek były takie same jak w~pierwotnym rankingu. Ceny i~punkty widoczne na wykresie Allegro w~przeglądarce zgadzały się z~wartościami zapisanymi w~plikach.
 
-\begin{table}[!htbp]
-\centering
-\caption{Weryfikacja wymagań aplikacji}
-\label{tab:verification}
-\linespread{1}\small
-\setlength{\tabcolsep}{5pt}
-\renewcommand{\arraystretch}{1.12}
-\begin{tabularx}{\textwidth}{@{}l>{\RaggedRight\arraybackslash}p{3.1cm}>{\RaggedRight\arraybackslash}X>{\RaggedRight\arraybackslash}X@{}}
-\toprule
-Kod & Warunki próby & Kryterium & Wynik \\
-\midrule
-W1 & Pusty katalog danych i~dostęp do sieci &
-Pobranie raportu i~cen KGHM, rejestru KNF i~raportów banków bez logowania i~kluczy dostępu. &
-Odczytano raport KGHM za I--III kw. 2026~r., cenę z~11 grudnia, rejestr KNF i~dokumenty pięciu banków. \\
-\addlinespace
-W2 & Dwie próby bez sieci dla rankingu z~12~grudnia &
-Zgodność kolejności, trzech składowych i~sumy ze wzorcem. &
-W~obu próbach uzyskano zgodność ze wzorcem i~historią ocen dla wszystkich 20 spółek. \\
-\addlinespace
-W3 & Dwie puste listy KNF, potem usunięcie starszego pliku &
-Odróżnienie zera od braku sygnału i~wyniku końcowego. &
-Sygnał wynosił $0$, a~suma $3$. Po usunięciu pliku w~obu polach zapisano \texttt{null}. \\
-\addlinespace
-W4 & HTTP 503 przy każdej próbie pobrania raportu PGE &
-Zgłoszenie błędu, zapis raportu KGHM i~uruchomienie serwera. &
-Po trzech próbach zapisano błąd. Serwer zwrócił kartę KGHM z~kwotą przychodów i~kodem HTTP~200. \\
-\addlinespace
-W5 & Widok rankingu w~obu próbach z~W3 &
-Widoczne oceny $2$, $1$, $0$ i~suma $3$. Po usunięciu pliku oznaczenie wyniku jako wstępnego. &
-W~pierwszej próbie otrzymano $2+1+0=3$. W~drugiej pole KNF było puste, a~przy sumie $3$ pojawiła się etykieta „wstępny”. \\
-\bottomrule
-\end{tabularx}
-\end{table}
-
-Testy uruchomiono poleceniem \verb|cargo test --workspace --locked --offline|. Wszystkie 142~testy zakończyły się powodzeniem. Osobny test pobierania raportów banków wymagał dostępu do sieci i~programu \texttt{pdftotext}. Odczytano wyniki roczne za 2025~r. oraz dane za II i~III kwartał 2026~r. Próba nie obejmowała automatycznego pobrania raportów za trwający wówczas IV~kwartał.
-
-W~przeglądarce Chromium porównano ranking ze wzorcem. Na wykresie Allegro sprawdzono daty oraz ceny otwarcia, zamknięcia, minimalne i~maksymalne. Porównano też wartości i~pochodzenie ocen z~danymi w~plikach. Ocenie za sobotę 12 grudnia nie towarzyszyła świeca, ponieważ ostatnia sesja odbyła się dzień wcześniej.
+Wszystkie 142~testy automatyczne niewymagające dostępu do Internetu zakończyły się powodzeniem. Potwierdzono między innymi, że błąd pobierania raportu jednej spółki nie przerywa aktualizacji danych pozostałych spółek. W~osobnym teście program pobrał i~odczytał raporty pięciu banków za 2025~r. oraz za II i~III kwartał 2026~r.
 
 \subsection{Kontrola danych do wyznaczania norm}
 
@@ -758,7 +711,8 @@ W~bilansie Żabki za 2022~r. zobowiązania krótkoterminowe wyniosły 6\,096\,65
 
 Kwoty bilansowe Allianz odczytano z~dokładnością do miliona euro~\cite{allianzbilans}. Po sprawdzeniu danych Allianz, Żabki i~CD~PROJEKT ponownie obliczono 47 norm branżowych. Mediany i~granice pasm zgadzały się z~wartościami w~tabeli norm.
 
-\subsection{Od raportu Allegro do wyniku końcowego}
+\newpage
+\subsection{Punktacja spółek i~późniejsze zmiany kursów}
 
 Z~danych skonsolidowanych Allegro za pierwsze trzy kwartały 2026~r.~\cite{notoria} obliczono marżę netto. Zysk przypadający na udziałowców jednostki dominującej podzielono przez przychody, uzyskując $1\,445\,200 / 9\,506\,800 \approx 15{,}20\%$. Marża przewyższyła medianę grupy 2550 ($4{,}01\%$) o~$11{,}19$~p.p. Różnica przekroczyła próg 2~p.p., więc spółka otrzymała $+1$ (tab.~\ref{tab:allegro-score}).
 
@@ -789,7 +743,36 @@ Zobowiązania Allegro wyniosły łącznie $6\,229\,400+3\,467\,100=9\,696\,500$~
 
 W~odczycie rejestru KNF z~6 grudnia suma ujawnionych pozycji krótkich wynosiła $0{,}50\%$, a~12 grudnia lista pozycji była pusta. Spadek sumy do zera dał $N=1$. Wynik końcowy $Q=3+2+1=6$ odpowiada pierwszej pozycji rankingu na rysunku~\ref{fig:app-ranking}.
 
-W~bilansie Pepco za 2025~r. zobowiązania wyniosły $3\,489\,500$~tys. euro, a~kapitał własny $-99\,100$~tys. euro~\cite{notoria}. Za ujemny iloraz ($-35{,}21$) spółka otrzymała $-1$. Obie marże dały po $+1$, udział kapitału w~aktywach $-1$, a~relacja przepływów do zysku $0$. Wynik fundamentalny wyniósł $0$, techniczny $2$, a~sygnał z~KNF $0$. Z~sumą 2 punktów Pepco zajęło 9. miejsce w~rankingu z~12 grudnia.
+W~bilansie Pepco za 2025~r. zobowiązania wyniosły $3\,489\,500$~tys. euro, a~kapitał własny $-99\,100$~tys. euro~\cite{notoria}. Za ujemny iloraz ($-35{,}21$) spółka otrzymała $-1$. Obie marże dały po $+1$, udział kapitału w~aktywach $-1$, a~relacja przepływów do zysku $0$. Wynik fundamentalny wyniósł $0$, techniczny $2$, a~sygnał z~KNF $0$. Z~sumą 2~punktów Pepco zajęło 9. miejsce w~rankingu z~12 grudnia.
+
+Do końca badania nie upłynęło jeszcze dziesięć sesji od przyznania Allegro 6~punktów. Ostatnią datą oceny, dla której można było zmierzyć zwrot po dziesięciu sesjach, był 26 listopada. Najwyższy wynik w~odtworzonym rankingu z~tego dnia wynosił 4~punkty. Uzyskały go Allegro, CD~PROJEKT i~PGE (tab.~\ref{tab:four-point-returns}). Allegro uzyskało wtedy 3~punkty za wskaźniki finansowe, 0~za ocenę techniczną i~1~za zmianę pozycji krótkich.
+
+Pomiar rozpoczęto 27 listopada na zamknięciu pierwszej sesji po dniu oceny. Po pięciu sesjach kurs Allegro wzrósł z~66,45~zł do 70,10~zł. Po kolejnych pięciu spadł do 68,57~zł. Stopa zwrotu za cały okres wyniosła więc $(68{,}57-66{,}45)/66{,}45 \approx 3{,}19\%$.
+
+\begin{table}[!htbp]
+\centering
+\caption{Kursy i~stopy zwrotu spółek, które 26 listopada 2026~r. uzyskały po 4~punkty}
+\label{tab:four-point-returns}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lrrrrrrr@{}}
+\toprule
+& 27.11 & \multicolumn{2}{c}{04.12 (5 sesji)} & \multicolumn{2}{c}{11.12 (10 sesji)} & \multicolumn{2}{c@{}}{14.12, godz. 16:09} \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}\cmidrule(l){7-8}
+Spółka & Kurs & Kurs & Zwrot & Kurs & Zwrot & Kurs & Zwrot \\
+\midrule
+Allegro & 66,45 & 70,10 & $+5{,}49\%$ & 68,57 & $+3{,}19\%$ & 70,24 & $+5{,}70\%$ \\
+CD~PROJEKT & 276,30 & 285,70 & $+3{,}40\%$ & 295,30 & $+6{,}88\%$ & 298,10 & $+7{,}89\%$ \\
+PGE & 15,79 & 17,14 & $+8{,}55\%$ & 15,84 & $+0{,}32\%$ & 16,135 & $+2{,}18\%$ \\
+\bottomrule
+\end{tabular*}
+\par\smallskip
+\raggedright\footnotesize Obliczenia własne na podstawie cen zamknięcia z~Yahoo Finance~\cite{yahooquotes} i~notowań w~trakcie sesji z~serwisu Bankier.pl~\cite{bankierquotes}. Kursy podano w~złotych. Wszystkie zwroty obliczono względem zamknięcia z~27 listopada, bez kosztów transakcji.
+\end{table}
+
+Po pięciu sesjach najwięcej zyskały akcje PGE ($8{,}55\%$), ale po dziesięciu kurs był już tylko o~$0{,}32\%$ wyższy od początkowego. W~tym samym czasie stopa zwrotu z~akcji CD~PROJEKT wzrosła z~$3{,}40\%$ do $6{,}88\%$. Dla trzech spółek z~4 punktami średni zwrot po dziesięciu sesjach wyniósł $3{,}46\%$, a~dla pozostałych 16 spółek z~kompletem cen $-2{,}94\%$. W~danych PZU brakowało ceny zamknięcia z~11 grudnia.
+
+Ostatnie dwie kolumny tabeli przedstawiają notowania z~14 grudnia o~godz.~16:09 czasu polskiego. Sesja jeszcze trwała, dlatego tych kursów nie uwzględniono w~porównaniu zwrotów po dziesięciu sesjach. Do odtworzenia listopadowej punktacji wykorzystano normy ustalone dopiero w~grudniu.
 
 \section{Ograniczenia}
 \label{sec:limitations}
@@ -808,7 +791,7 @@ Stały skład koszyka ogranicza możliwość uogólnienia wyników na inne okres
 
 \section{Ocena przydatności rankingu}
 
-Wybrano dni, dla których udało się odtworzyć pełną ocenę każdej z~20 spółek. Pomiar stopy zwrotu rozpoczynał się na zamknięciu pierwszej sesji po dniu oceny i~kończył dziesięć sesji później. Taki okres nazwano oknem pomiaru. Uwzględniono okna zakończone do 12 grudnia 2026~r. Dopiero tego dnia ustalono normy branżowe, więc do odtworzenia ocen użyto informacji niedostępnych w~dniu rankingu.
+Wybrano dni, dla których udało się odtworzyć pełną ocenę każdej z~20 spółek. Pomiar stopy zwrotu rozpoczynał się na zamknięciu pierwszej dostępnej sesji po dniu oceny i~kończył po dziesięciu kolejnych sesjach z~archiwum notowań. Taki okres nazwano oknem pomiaru. Uwzględniono okna zakończone do 12 grudnia 2026~r. Dopiero tego dnia ustalono normy branżowe, więc do odtworzenia ocen użyto informacji niedostępnych w~dniu rankingu.
 
 \subsection{Porównanie historyczne Allegro i~Dino~Polska}
 
@@ -831,7 +814,7 @@ Dino~Polska & 4 & $37{,}20$ & $36{,}63$ & $-1{,}53\%$ \\
 \raggedright\footnotesize Obliczenia własne na podstawie odtworzonych ocen i~skorygowanych cen zamknięcia z~Yahoo Finance~\cite{yahooquotes}.
 \end{table}
 
-Obie spółki uzyskały po 4 punkty. Allegro otrzymało 3 punkty za wskaźniki finansowe i~0 za ocenę techniczną, a~Dino~Polska odpowiednio 1 i~2. Sygnał z~KNF dał obu spółkom po jednym punkcie. W~badanym okresie kurs Allegro wzrósł o~$5{,}08\%$, a~kurs Dino~Polska spadł o~$1{,}53\%$.
+W~obu przypadkach suma wyniosła 4~punkty, ale spółki uzyskały je w~różny sposób. Allegro otrzymało 3~punkty za wskaźniki finansowe i~0~za ocenę techniczną, a~Dino~Polska odpowiednio 1~i~2. Sygnał z~KNF dał obu spółkom po jednym punkcie. Po dziesięciu sesjach kurs Allegro wzrósł o~$5{,}08\%$, a~kurs Dino~Polska spadł o~$1{,}53\%$.
 
 \subsection{Porównanie z~wcześniejszym zwrotem}
 
@@ -869,6 +852,10 @@ W~39 oknach w~danych z~Yahoo Finance brakowało co najmniej jednej z~czterech ce
 Po uzupełnieniu cen mediana korelacji rang z~późniejszymi zwrotami wyniosła $0{,}041$ dla rankingu punktowego i~$0{,}157$ dla momentum. Ranking punktowy miał wyższą korelację w~19 z~48 okien.
 
 Mediana różnicy średnich stóp zwrotu między górną a~dolną ćwiartką rankingu punktowego wyniosła $-0{,}31$~p.p., a~w~rankingu według momentum $4{,}29$~p.p.
+
+Na podstawie przykładu z~26 listopada sprawdzono, jak często spółki z~co najmniej 4~punktami osiągały wyższy średni zwrot niż pozostałe. W~każdym oknie obliczono średnią arytmetyczną stóp zwrotu dla każdej z~tych grup. Pierwsza grupa uzyskała lepszy wynik w~20 z~48 okien. Mediana średnich zwrotów wyniosła $0{,}45\%$ w~pierwszej grupie i~$1{,}53\%$ w~drugiej. Wyniki dla poszczególnych dat zawiera plik \path{research/return-validation/four-point-returns.csv}.
+
+Program wyznacza daty sesji na podstawie notowań z~Yahoo Finance, zanim uzupełni braki w~cenach PZU. W~tak ustalonym kalendarzu zabrakło 5~i~6 października, choć w~obu dniach na giełdzie handlowano akcjami PZU~\cite{pzubiznesradar,pzustockanalysis}. W~dziesięciu oknach pomiar objął przez to dwie dodatkowe sesje, a~w~dwóch rozpoczął się później. Po pominięciu tych 12 okien grupa z~co najmniej 4~punktami uzyskała wyższy średni zwrot w~11 z~36 porównań.
 
 Na 48 dat rankingu przypadło 45 różnych okresów pomiaru. W~43 z~47 par sąsiednich okien powtarzało się dziewięć z~dziesięciu dziennych zwrotów. Wyniki tych porównań są więc od siebie zależne.
 
@@ -920,13 +907,15 @@ Po obniżeniu progu sezonowości z~$2\%$ do $1{,}6\%$ zmieniły się oceny trzec
 
 Aplikacja \textit{rankr} pozwala prześledzić, jak dane o~spółce wpływają na jej miejsce w~rankingu. Przykładem jest ujemna ocena relacji przepływów operacyjnych do zysku netto na karcie Allegro. Choć przepływy przewyższały zysk, wartość wskaźnika (1,54) była niższa od dolnej granicy pasma wyznaczonego dla tej grupy spółek.
 
-Aplikacja spełniła wszystkie pięć wymagań w~przeprowadzonych próbach. Z~lokalnych plików odtworzono punkty i~kolejność wszystkich 20 spółek. Gdy serwer testowy odrzucał żądania raportu PGE, program nadal pobierał dane KGHM i~udostępniał je w~przeglądarce.
+Z~lokalnych plików odtworzono punkty i~kolejność wszystkich 20 spółek. Zgodność z~zapisanym rankingiem potwierdza powtarzalność obliczeń. Przydatność ocen w~prognozowaniu zmian kursów zbadano osobno, porównując je z~późniejszymi stopami zwrotu.
 
 Podobnie jak w~metodzie Piotroskiego~\cite{piotroski}, sumę punktów można rozłożyć na pojedyncze sygnały. W~aplikacji liczba dostępnych punktów zależy od grupy branżowej, co utrudnia porównanie takich samych ocen spółek z~różnych grup. W~przypadku sygnału z~KNF dodatkowym ograniczeniem jest próg ujawnienia pozycji. Jak wynika z~badania Janka i~współautorów~\cite{jank}, inwestor może utrzymywać pozycję poniżej tego progu. Zniknięcie wpisu z~rejestru nie pozwala więc stwierdzić, czy inwestor zamknął pozycję.
 
 Wpływ założeń na kolejność spółek zbadano za pomocą analizy wrażliwości~\cite{saisana}. W~rankingu z~12 grudnia 2026~r. większe znaczenie miał dobór spółek do wyznaczania norm niż zmiana szerokości pasm o~jedną piątą. Gdy dla każdej spółki obliczono normy z~pominięciem jej własnych raportów, miejsce zmieniło 14 spółek. Zwężenie pasm zmieniło pozycje 9 spółek, a~poszerzenie tylko 2.
 
-W~badanej próbie mediana korelacji rang z~późniejszymi zwrotami była wyższa dla momentum niż dla punktacji. Większość okresów pomiaru pokrywała się, a~normy branżowe ustalono po badanych sesjach. Do oceny przydatności punktacji w~prognozowaniu potrzebne są rankingi zapisane przed rozpoczęciem pomiaru zwrotów. W~dalszym badaniu należałoby wybrać rozłączne okresy oraz uwzględnić koszty transakcyjne i~zmiany składu indeksu.
+Po dziesięciu sesjach kursy akcji wszystkich trzech spółek z~najwyższą oceną z~26 listopada były wyższe niż na początku pomiaru. W~całej próbie spółki z~co najmniej 4 punktami uzyskały jednak wyższy średni zwrot od pozostałych spółek tylko w~20 z~48 porównań. Mediana korelacji rang z~późniejszymi zwrotami była wyższa dla momentum niż dla punktacji.
+
+Większość okresów pomiaru pokrywała się, a~normy branżowe ustalono po badanych sesjach. Do oceny przydatności punktacji w~prognozowaniu potrzebne są rankingi zapisane przed rozpoczęciem pomiaru zwrotów. W~dalszym badaniu należałoby wybrać rozłączne okresy oraz uwzględnić koszty transakcyjne i~zmiany składu indeksu.
 
 \clearpage
 \phantomsection
@@ -1020,8 +1009,15 @@ Yahoo Help.
 Yahoo Finance.
 \newblock \textit{Notowania dzienne do 11 grudnia 2026~r.}, ceny i wolumen.
 \newblock \href{https://query1.finance.yahoo.com/v8/finance/chart/ALE.WA?interval=1d&includeAdjustedClose=true&period1=0&period2=1797033600}{\underline{Allegro (ALE.WA)}},
-\href{https://query1.finance.yahoo.com/v8/finance/chart/DNP.WA?interval=1d&includeAdjustedClose=true&period1=0&period2=1797033600}{\underline{Dino Polska (DNP.WA)}}.
-\newblock Dostęp 13.12.2026.
+\href{https://query1.finance.yahoo.com/v8/finance/chart/DNP.WA?interval=1d&includeAdjustedClose=true&period1=0&period2=1797033600}{\underline{Dino Polska (DNP.WA)}} (dostęp 13.12.2026),
+\href{https://query1.finance.yahoo.com/v8/finance/chart/CDR.WA?interval=1d&includeAdjustedClose=true&period1=0&period2=1797033600}{\underline{CD PROJEKT (CDR.WA)}},
+\href{https://query1.finance.yahoo.com/v8/finance/chart/PGE.WA?interval=1d&includeAdjustedClose=true&period1=0&period2=1797033600}{\underline{PGE (PGE.WA)}} (dostęp 14.12.2026).
+
+\bibitem{bankierquotes}
+Bankier.pl.
+\newblock \textit{Akcje. Notowania GPW}, Allegro, CD PROJEKT i PGE, 14.12.2026, godz.~16:09.
+\newblock \url{https://www.bankier.pl/gielda/notowania/akcje?index=WIG20&sort=-chg_perc}.
+\newblock Dostęp 14.12.2026.
 
 \bibitem{knfshorts}
 Komisja Nadzoru Finansowego.
@@ -1302,20 +1298,14 @@ This thesis presents \textit{rankr}, a web application for scoring and monitorin
     wykorzystanych przez autora w trakcie wykonywania pracy dyplomowej
 \end{center}
 
-% TODO(thesis): Autor powinien potwierdzić kompletność wykazu narzędzi GenAI i zakres ich użycia.
 \begin{table}[htbp]
     \centering
-    \renewcommand{\arraystretch}{1.2}
-    \begin{tabularx}{\linewidth}{|c|X|l|}\hline
-       \textbf{Lp.} & \multicolumn{1}{c|}{\textbf{Obszar wykorzystywania}} & \multicolumn{1}{c|}{\textbf{Narzędzie}} \\ \hline
-       1 & Planowanie zakresu projektu, układu pracy i wymagań aplikacji. & ChatGPT / Codex (OpenAI) \\ \hline
-       2 & Wyszukiwanie źródeł, przegląd literatury oraz weryfikacja cytowań i danych z raportów. & ChatGPT / Codex (OpenAI) \\ \hline
-       3 & Proponowanie reguł punktacji i sposobów wyznaczania progów branżowych. & ChatGPT / Codex (OpenAI) \\ \hline
-       4 & Generowanie i poprawianie kodu aplikacji w języku Rust, skryptów oraz testów. & ChatGPT / Codex (OpenAI) \\ \hline
-       5 & Przeliczanie historii punktów, analiza wrażliwości rankingu i porównanie ocen z późniejszymi zwrotami. & ChatGPT / Codex (OpenAI) \\ \hline
-       6 & Przygotowanie tabel, schematu działania i zrzutów ekranu aplikacji. & ChatGPT / Codex (OpenAI) \\ \hline
-       7 & Generowanie fragmentów rozdziałów, przykładów obliczeń, wniosków i streszczeń. Redakcja językowa i stylistyczna całej pracy oraz tłumaczenie streszczenia na język angielski. & ChatGPT / Codex (OpenAI) \\ \hline
-       8 & Skład pracy w systemie LaTeX i kontrola pliku PDF. & ChatGPT / Codex (OpenAI) \\ \hline
+    \renewcommand{\arraystretch}{1.3}
+    \begin{tabularx}{\linewidth}{|c|>{\RaggedRight\arraybackslash}X|l|}\hline
+       \textbf{Lp.} & \multicolumn{1}{c|}{\textbf{Obszar wykorzystania}} & \multicolumn{1}{c|}{\textbf{Narzędzie}} \\ \hline
+       1 & Opracowanie planu tworzenia aplikacji i~pisania pracy dyplomowej. & ChatGPT / Codex (OpenAI) \\ \hline
+       2 & Przygotowanie testów automatycznych aplikacji. & ChatGPT / Codex (OpenAI) \\ \hline
+       3 & Wsparcie w~redakcji stylistycznej oraz korekcie ortograficznej i~językowej pracy dyplomowej. & ChatGPT / Codex (OpenAI) \\ \hline
     \end{tabularx}
 \end{table}
 

@@ -50,7 +50,7 @@ a w jednej cztery. Kolumna `shared_returns` pokazuje to dla każdej pary.
 Do 12 grudnia nie zamknęło się żadne okno trzymiesięczne.
 
 Dla każdego wariantu cen obliczono medianę każdej kolumny osobno.
-[Tabela 6.4](../../thesis/main.pdf#page=33) obejmuje dwa pierwsze wiersze.
+[Tabela 6.4](../../thesis/main.pdf#page=34) obejmuje dwa pierwsze wiersze.
 
 | Ceny zamknięcia | Spółki | ρ punktacji | ρ momentum | Różnica ćwiartek punktacji (p.p.) | Różnica ćwiartek momentum (p.p.) |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -63,6 +63,49 @@ W kolumnach `delta_spearman` i `delta_quartile_pp` od wyniku punktacji
 odjęto wynik momentum. Przy skorygowanych cenach z uzupełnieniami PZU
 punktacja uzyskała wyższą korelację w 19 oknach, a większą różnicę
 zwrotów skrajnych ćwiartek w 12 oknach.
+
+### Zwroty spółek z co najmniej 4 punktami
+
+W [tabeli 6.2](../../thesis/main.pdf#page=31) wykorzystano ostatnie pełne
+okno w badaniu zakończonym 12 grudnia. W [odtworzonym rankingu](../../data/recalculated_scores.json)
+z 26 listopada najwyższa ocena wynosiła 4 punkty. Ceny z 27 listopada,
+4 grudnia i 11 grudnia pochodzą z plików `history.json` w [danych wejściowych](replay/data).
+Dla Allegro, CD PROJEKT i PGE zwykłe i skorygowane ceny zamknięcia w tych
+dniach są równe. Zwroty liczono względem zamknięcia z 27 listopada.
+
+Osobno zapisano kursy transakcji z 14 grudnia 2026 r. z godz. 16:09 czasu
+polskiego według [Bankier.pl](https://www.bankier.pl/gielda/notowania/akcje?index=WIG20&sort=-chg_perc).
+Serwis aktualizuje notowania w trakcie sesji. Poniższe odczyty służą wyłącznie
+do odtworzenia ostatnich dwóch kolumn tabeli 6.2.
+
+| Spółka | Kurs z 27.11 (zł) | Kurs z 14.12 o 16:09 (zł) | Zmiana od 27.11 |
+| --- | ---: | ---: | ---: |
+| Allegro | 66,45 | 70,24 | +5,70% |
+| CD PROJEKT | 276,30 | 298,10 | +7,89% |
+| PGE | 15,79 | 16,135 | +2,18% |
+
+[Porównanie dla całej próby](four-point-returns.csv) obejmuje wszystkie
+48 wierszy `adjusted_pzu` z [zamkniętych okien](closed-windows.csv).
+Dla każdej daty `as_of` z odtworzonego rankingu wybrano spółki z dostępnymi
+cenami dla `momentum_start`, `momentum_end`, `entry` oraz `exit`, zgodnie
+z zasadami porównania z momentum. Dla każdej spółki obliczono zwrot
+`100 × (cena końcowa / cena początkowa − 1)`. W obrębie każdego okna obliczono
+osobno średnie arytmetyczne dla ocen co najmniej 4 (`ge4`) i poniżej 4 (`lt4`).
+Każda spółka w danej grupie ma równą wagę. Wartości w pliku podano w procentach.
+
+Pierwsza grupa osiągnęła wyższą średnią w 20 oknach. Mediany średnich
+z 48 okien wyniosły odpowiednio 0,45% i 1,53%. Podział według 4 punktów
+wynika z przykładu z 26 listopada. Nie stanowi reguły aplikacji.
+Część okien obejmuje te same sesje.
+
+Kalendarz walidatora powstaje przed uzupełnieniem cen PZU. W zbiorze dat
+z Yahoo Finance brakuje 5 i 6 października, które występują w pliku korekt.
+Po dodaniu tych dwóch dat do kalendarza i ponownym wyznaczeniu początku
+oraz końca pomiaru zmieniłoby się 12 par dat. Dla ocen od 18 września
+do 1 października pomiar kończył się dwie sesje później, a dla ocen
+z 2 i 5 października zaczynał się 7 października. Po wyłączeniu tych
+12 wierszy pierwsza grupa miała wyższy średni zwrot w 11 z 36 okien.
+Porównanie dotyczy dat pomiaru zwrotu, bez zmiany punktów i danych momentum.
 
 ### Dostępność cen PZU
 
@@ -157,16 +200,16 @@ KNF według czasu pobrania. RKS GPW służył do weryfikacji odtworzonej histori
   skryptów ani żądań HTTP. Na tymczasowej kopii zasymulowano brak pozycji
   raportu i odczytu KNF oraz oryginalny zapis dla wartości 6 i 0.
   Wykres odróżnił oba zapisy od rekonstrukcji, a karta pokazała wynik wstępny.
-- Sprawdzenie widoków odbyło się na plikach. Pełne odświeżenie dostawców W1
-  i próbę W4 z wymuszonym błędem przeprowadzono osobno 13 grudnia.
+- Sprawdzenie widoków odbyło się na plikach. Pełne pobieranie danych
+  i próbę z wymuszonym błędem przeprowadzono osobno 13 grudnia.
 
-## Weryfikacja wymagań z 13 grudnia 2026 r.
+## Testy aplikacji z 13 grudnia 2026 r.
 
-[Tabela 6.1](../../thesis/main.pdf#page=29) opisuje pięć prób. W głównym
+[Podrozdział 6.1](../../thesis/main.pdf#page=29) opisuje przebieg prób. W głównym
 przebiegu `cargo test --workspace --locked --offline` zaliczono 142 testy.
 Pominięty domyślnie test sieciowy uruchomiono osobno, również z powodzeniem.
 
-- **W1.** Uruchomiono aplikację z pustym tymczasowym katalogiem danych.
+- Uruchomiono aplikację z pustym tymczasowym katalogiem danych.
   Odświeżono raporty GPW / Notoria, ceny Yahoo Finance i odczyty KNF
   dla 20 spółek bez błędów. Dla KGHM odczytano raport za I–III kw. 2026 r.,
   zamknięcie 230,50 zł z 11 grudnia i pustą listę KNF dla PLKGHM000017.
@@ -174,14 +217,14 @@ Pominięty domyślnie test sieciowy uruchomiono osobno, również z powodzeniem.
   żądanie karty KGHM. Osobny test
   `investor_sources_parse_a_recent_quarter_and_annual_results` pobrał dane
   pięciu banków za IV kwartał 2025 r. oraz II i III kwartał 2026 r.
-- **W2.** Test `matches_reference_ranking` dwukrotnie sprawdził 20 wierszy
+- Test `matches_reference_ranking` dwukrotnie sprawdził 20 wierszy
   bez sieci. Kolejność i punkty zgadzały się ze wzorcem, a składowe
   i sumy również z odtworzoną historią. Wzorzec nie jest wejściem obliczeń.
-- **W3 i W5.** Test `ranking_table_distinguishes_empty_weeks_from_a_missing_week`
+- Test `ranking_table_distinguishes_empty_weeks_from_a_missing_week`
   sprawdził na danych kontrolnych KGHM wynik 2 + 1 + 0 = 3. Po usunięciu
   wcześniejszego odczytu KNF sentyment i suma końcowa były puste.
   W tabeli przy sumie 3 widniała etykieta „wstępny”.
-- **W4.** Test `failed_report_does_not_block_second_company_or_ranking_page`
+- Test `failed_report_does_not_block_second_company_or_ranking_page`
   wymusił trzy odpowiedzi HTTP 503 dla raportu PGE na lokalnym serwerze.
   Sprawdzono zapis błędu, pobranie raportu KGHM, zapis rankingu i odpowiedź
   HTTP 200 z kwotą przychodów na karcie KGHM. Użyto tymczasowego portu Axum.

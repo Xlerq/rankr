@@ -6,11 +6,11 @@
 
 ## 1. Ustalić zakres weryfikacji
 
-- [x] Każdemu wymaganiu z §1.2 przypisać dane, test i kryterium zaliczenia. [Tabela 6.1 w pracy](thesis/main.pdf#page=29) obejmuje W1–W5.
+- [x] Opisać działanie programu w §1.2 oraz przebieg i wyniki [testów aplikacji w §6.1](thesis/main.pdf#page=29).
 - [x] Oddzielić [wyniki odtworzone od zapisanych w dniu oceny](research/return-validation/README.md).
 - [x] Zwroty za 3–12 miesięcy zostawić do dalszych badań. [Stan okien na 12.12.2026](research/return-validation/closed-windows.csv)
 
-Wymagania W1–W5 sprawdzono 13 grudnia 2026 r. [Wyniki prób](research/return-validation/README.md#weryfikacja-wymagań-z-13-grudnia-2026-r) obejmują odświeżenie z publicznych źródeł i kontrolowany błąd HTTP 503 dla jednej z dwóch spółek.
+[Wyniki prób z 13 grudnia 2026 r.](research/return-validation/README.md#testy-aplikacji-z-13-grudnia-2026-r) obejmują pobieranie danych z publicznych źródeł i symulację błędu HTTP 503 dla jednej z dwóch spółek.
 
 ## 2. Poprawić dane i normy GICS
 
@@ -28,7 +28,7 @@ Wymagania W1–W5 sprawdzono 13 grudnia 2026 r. [Wyniki prób](research/return-v
 - [x] Zmierzyć zmiany miejsc po wyłączeniu emitenta z normy i po zmianie pasm o ±20%.
 - [x] Zmierzyć wpływ każdej rodziny punktów. Sprawdzić wariant bez udziału kapitału w aktywach. Uzasadnić progi sezonowości i SMA200.
 
-[Wyniki i sposób odtworzenia](research/scoring-sensitivity/README.md) obejmują 50 wariantów dla 20 spółek. [Rozdział 4](thesis/main.pdf#page=19) uzasadnia zachowanie progów, a [§6.4](thesis/main.pdf#page=34) opisuje wpływ zmian na ranking.
+[Wyniki i sposób odtworzenia](research/scoring-sensitivity/README.md) obejmują 50 wariantów dla 20 spółek. [Rozdział 4](thesis/main.pdf#page=19) uzasadnia zachowanie progów, a [§6.4](thesis/main.pdf#page=35) opisuje wpływ zmian na ranking.
 
 ## 4. Ujednolicić aplikację i walidację
 
@@ -44,10 +44,10 @@ Wymagania W1–W5 sprawdzono 13 grudnia 2026 r. [Wyniki prób](research/return-v
 
 - [x] W rozdz. 2–5 poprawić opis dwóch pakietów Cargo, konwersji liczb, importu banków, `pdftotext` i wyjątku PZU. Uzasadnić JSON względem SQLite.
 - [x] Odświeżyć rys. 5.1–5.3. Podać datę danych. Sprawdzić historię Allegro.
-- [x] W rozdz. 6 pokazać obliczenie od raportu do punktów, testy wymagań i analizę wrażliwości. Zwroty podać tylko dla zamkniętych okien.
+- [x] W rozdz. 6 pokazać obliczenie od raportu do punktów, testy aplikacji i analizę wrażliwości. Oddzielić zwroty po dziesięciu sesjach od zmian kursów w trakcie sesji.
 - [x] We wstępie podać wyniki. W rozdz. 7 ocenić realizację celów, ograniczenia i zgodność z literaturą. Usunąć powtórzenia i ujednolicić terminologię.
 
-[Rysunki 5.1–5.3](thesis/main.pdf#page=25) pokazują wyniki na podstawie danych z 12 grudnia 2026 r. [Tabela 6.2](thesis/main.pdf#page=30) wyjaśnia obliczenie oceny Allegro. [Tabela 6.4](thesis/main.pdf#page=33) porównuje punktację z momentum. [Dane i sposób odtworzenia](research/return-validation/README.md#zamknięte-okna-do-12-grudnia-2026-r) obejmują 48 okien. [Podsumowanie](thesis/main.pdf#page=36) omawia realizację celu i ograniczenia.
+[Rysunki 5.1–5.3](thesis/main.pdf#page=25) pokazują wyniki na podstawie danych z 12 grudnia 2026 r. [Tabela 6.1](thesis/main.pdf#page=30) wyjaśnia obliczenie oceny Allegro, a [tabela 6.2](thesis/main.pdf#page=31) pokazuje późniejsze zwroty spółek z 4 punktami. [Tabela 6.4](thesis/main.pdf#page=34) porównuje punktację z momentum. [Dane i sposób odtworzenia](research/return-validation/README.md#zamknięte-okna-do-12-grudnia-2026-r) obejmują 48 okien. [Podsumowanie](thesis/main.pdf#page=37) omawia realizację celu i ograniczenia.
 
 ## 6. Sprawdzić gotowość do oddania
 
@@ -57,6 +57,6 @@ Wymagania W1–W5 sprawdzono 13 grudnia 2026 r. [Wyniki prób](research/return-v
 - [ ] Uwzględnić uwagi promotora, potwierdzić zatwierdzone tytuły, rok oddania i kompletność wykazu GenAI. W repozytorium nie znaleziono osobnych uwag promotora.
 - [ ] Po akceptacji promotora wprowadzić dane i zatwierdzony PDF do APD zgodnie z [procedurą WMiFS PRz](https://wmifs.prz.edu.pl/studenci/praca-dyplomowa/instrukcja-postepowania-z-praca-dyplomowa).
 
-Kontrola z 13 grudnia 2026 r. [PDF](thesis/main.pdf) ma 42 strony A4. W tekście zacytowano wszystkie 47 pozycji [bibliografii](thesis/main.pdf#page=37). Sprawdzono adresy w PDF, w tym 48 dokumentów bankowych, oraz odwołania do 12 tabel i 4 rysunków. [Porównanie z kartami GPW](research/gics-norms/company-mapping.csv) dotyczy przypisań projektu. Odtworzono 20 z 20 wierszy, zamknięte okna i analizę wrażliwości. Przeszło 142 testy offline oraz osobna próba importu dokumentów banków.
+13 grudnia 2026 r. zweryfikowano adresy w PDF, w tym 48 dokumentów bankowych. [Porównanie z kartami GPW](research/gics-norms/company-mapping.csv) dotyczy przypisań projektu. Odtworzono 20 z 20 wierszy, zamknięte okna i analizę wrażliwości. Przeszło 142 testy offline oraz osobna próba importu dokumentów banków.
 
-[Tytuły, streszczenia i słowa kluczowe do APD](thesis/APD.md) odpowiadają [stronie 41](thesis/main.pdf#page=41). [Wykaz GenAI](thesis/main.pdf#page=42) obejmuje także generowanie kodu, tekstu i analizę wyników.
+Po zmianach z 14 grudnia 2026 r. [PDF](thesis/main.pdf) ma 43 strony A4, 12 tabel i 4 rysunki. Zacytowano wszystkie 48 pozycji [bibliografii](thesis/main.pdf#page=38). [Tytuły, streszczenia i słowa kluczowe](thesis/main.pdf#page=42) poprzedzają [wykaz GenAI](thesis/main.pdf#page=43).
