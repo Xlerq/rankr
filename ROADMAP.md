@@ -78,7 +78,7 @@ Tygodniowa tablica KNF należy do etapu 7. Raporty COT pozostają osobnym źród
 
 - [x] Przy starcie `rankr`, po uzupełnieniu danych, przeliczać i zapisywać snapshot rankingu na dziś UTC jako sumę punktów trzech rodzin z wagami 1/1/1; stosować ten sam zestaw dla całego WIG20, w tym banków. Brak rodziny daje `final_score = null`.
 - [x] Po uruchomieniu otwierać `http://127.0.0.1:3000/` z tabelą dzisiejszego rankingu UTC.
-- [x] Zapisywać w snapshotach datę i czas obliczenia, trzy składowe oraz wynik końcowy. Reguła wag 1/1/1 jest opisana w `SCORING.md`.
+- [x] Zapisywać w snapshotach datę i czas obliczenia, trzy składowe oraz wynik końcowy. Wynik końcowy jest sumą trzech składowych o równych wagach.
 - [ ] Zapisywać wynik prostego momentum jako punkt odniesienia do oceny rankingu na późniejszych zwrotach.
 - [x] Udostępnić przez Axum ranking, kartę spółki, sezonowość, historię punktów i tablicę KNF.
 - [ ] Udostępnić status aktualizacji w interfejsie.

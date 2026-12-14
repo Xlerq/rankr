@@ -110,7 +110,7 @@ Dla każdej spółki obliczono średnią wskaźnika ze wszystkich dostępnych
 raportów. Mediana tych średnich to `m`. W tabeli zapisuje się ją do czterech
 miejsc dla ilorazów i dwóch dla miar bankowych w procentach lub punktach
 procentowych. Połówka pasma to większa z `0,10 × |m|` i minimum dla wskaźnika.
-Minima podano w [opisie scoringu](../../SCORING.md).
+Minima podano w rozdziale o punktacji w [pracy inżynierskiej](../../thesis/main.pdf).
 
 Rozstęp to największa średnia spółki pomniejszona o najmniejszą. Kolumna
 `spread` opisuje zróżnicowanie spółek w próbie. Każda para miary i grupy ma

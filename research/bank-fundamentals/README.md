@@ -5,7 +5,7 @@ banku ocenia ROE za ostatnie 12 miesięcy, udział kredytów niepracujących,
 nadwyżkę CET1 oraz stosunek kosztów do dochodów. Każdy wskaźnik może dać
 −1, 0 albo +1. Łącznie bank może uzyskać od −4 do +4 punktów za fundamenty.
 
-- [Zasady przyznawania punktów](../../SCORING.md#banki-gics-4010)
+- [Zasady przyznawania punktów opisane w pracy inżynierskiej](../../thesis/main.pdf)
 - [Dane do obliczenia norm](../gics-norms/README.md#obserwacje-kwartalne-banków)
 - [Raporty wykorzystywane przez aplikację](../../data/raw/bank_fundamentals.csv)
 
