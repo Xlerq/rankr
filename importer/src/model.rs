@@ -105,6 +105,9 @@ pub struct DailyPriceHistory {
     /// Rows skipped by the parser, before verified PZU gaps are filled for display and scoring.
     #[serde(default)]
     pub skipped_candles: Vec<SkippedCandle>,
+    /// Dates filled from BiznesRadar instead of a zero-volume Yahoo placeholder.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub biznesradar_dates: Vec<NaiveDate>,
 }
 
 /// Financial amounts retain the source's sign, currency and unit scale.

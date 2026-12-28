@@ -112,8 +112,8 @@ fn score_bars_use_saved_company_values_only_preserving_null_zero_and_date_gaps()
     saved_ranking(
         root,
         "negative",
-        "2026-09-13",
-        "2026-09-13T12:00:00Z",
+        "2026-09-14",
+        "2026-09-14T12:00:00Z",
         json!(-2),
     );
     saved_ranking(root, "zero", "2026-09-16", "2026-09-16T12:00:00Z", json!(0));
@@ -137,7 +137,7 @@ fn score_bars_use_saved_company_values_only_preserving_null_zero_and_date_gaps()
     let html = ParsedHtml::parse_document(&history_page(&company));
     assert_eq!(
         text(&html, ".score-chart .score-bar title"),
-        ["2026-09-10: 3 · oryginalny", "2026-09-13: -2 · oryginalny"]
+        ["2026-09-10: 3 · oryginalny", "2026-09-14: -2 · oryginalny"]
     );
     assert_eq!(
         text(&html, ".score-chart .score-zero title"),
@@ -320,57 +320,38 @@ fn pzu_chart_uses_verified_prices_for_missing_sessions() {
 }
 
 #[test]
-fn candles_and_scores_share_a_compressed_axis_and_keep_score_only_dates() {
+fn weekend_rankings_stay_in_the_archive_without_spacing_out_weekday_candles() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
-    write_json(root, "history.json", &ohlc_history("KGHM"));
-    saved_ranking(
-        root,
-        "friday",
-        "2026-09-18",
-        "2026-09-18T12:00:00Z",
-        json!(3),
-    );
-    // A saved Saturday ranking has its own calendar position even without a candle.
-    saved_ranking(
-        root,
-        "saturday",
-        "2026-09-19",
-        "2026-09-19T12:00:00Z",
-        json!(-1),
-    );
+    let mut history = ohlc_history("KGHM");
+    history["candles"] = json!([10, 11, 12, 14].map(|day| json!({
+        "date": format!("2026-09-{day}"), "open": 10, "high": 13, "low": 9, "close": 12
+    })));
+    write_json(root, "history.json", &history);
+    for day in 11..=14 {
+        let date = format!("2026-09-{day}");
+        saved_ranking(root, &date, &date, &format!("{date}T12:00:00Z"), json!(3));
+    }
+    let archive = ArchiveIndex::read(root).unwrap();
+    assert_eq!(archive.company("KGHM").unwrap().scores.len(), 4);
     let html = ParsedHtml::parse_document(&history_page(&card(root, "KGHM")));
-    assert_eq!(text(&html, ".chart-panel svg").len(), 1);
-    assert_eq!(text(&html, ".price-score-chart .candle").len(), 2);
-    assert_eq!(text(&html, ".price-score-chart .score-bar").len(), 2);
-    let candle = html
-        .select(&Selector::parse(".candle[data-date='2026-09-18']").unwrap())
-        .next()
-        .unwrap();
-    let friday = html
-        .select(&Selector::parse(".score-bar[data-date='2026-09-18']").unwrap())
-        .next()
-        .unwrap();
-    let saturday = html
-        .select(&Selector::parse(".score-bar[data-date='2026-09-19']").unwrap())
-        .next()
-        .unwrap();
-    assert_eq!(candle.value().attr("data-x"), friday.value().attr("data-x"));
-    let x = |element: scraper::ElementRef<'_>| {
-        element
-            .value()
-            .attr("data-x")
-            .unwrap()
-            .parse::<f64>()
-            .unwrap()
+    let positions = |selector| {
+        html.select(&Selector::parse(selector).unwrap())
+            .map(|e| {
+                (
+                    e.value().attr("data-date").unwrap(),
+                    e.value().attr("data-x").unwrap().parse::<f64>().unwrap(),
+                )
+            })
+            .collect::<Vec<_>>()
     };
-    assert!(x(saturday) > x(friday));
-    let first = html
-        .select(&Selector::parse(".candle[data-date='2020-01-02']").unwrap())
-        .next()
-        .unwrap();
-    // Six years and a one-day gap each take exactly one observed-date step.
-    assert!(((x(friday) - x(first)) - (x(saturday) - x(friday))).abs() < 0.00001);
+    let candles = positions(".candle");
+    assert_eq!(
+        candles.iter().map(|point| point.0).collect::<Vec<_>>(),
+        ["2026-09-10", "2026-09-11", "2026-09-14"]
+    );
+    assert_eq!(positions(".score-bar"), candles[1..]);
+    assert!((candles[2].1 - 2.0 * candles[1].1 + candles[0].1).abs() < 0.00001);
 }
 
 #[test]
@@ -425,10 +406,10 @@ fn history_shows_only_recalculations_and_rankings_of_the_current_version() {
     saved("2026-11-20", "incompatible", 5);
     saved("2026-12-10", "incompatible", 7);
     saved("2026-12-11", "incompatible", 7);
-    saved("2026-12-12", crate::ranking::SCORING_VERSION, 2);
+    saved("2026-12-14", crate::ranking::SCORING_VERSION, 2);
     let (mut archive, rankings) = ArchiveIndex::scan(root).unwrap();
     archive.load_scores(rankings, Some(RECALCULATED_SCORES));
-    let company = scorecard::load(&archive, "ALLEGRO", "2026-12-12".parse().unwrap()).unwrap();
+    let company = scorecard::load(&archive, "ALLEGRO", "2026-12-14".parse().unwrap()).unwrap();
     let html = ParsedHtml::parse_document(&history_page(&company));
     let bars = Selector::parse(".score-chart [data-score]").unwrap();
     let points: Vec<_> = html
@@ -438,7 +419,7 @@ fn history_shows_only_recalculations_and_rankings_of_the_current_version() {
     assert!(points.len() > 5);
     assert_eq!(
         text(&html, ".score-chart [data-origin=oryginalny] title"),
-        ["2026-12-12: 2 · oryginalny"]
+        ["2026-12-14: 2 · oryginalny"]
     );
     assert_eq!(
         html.select(&Selector::parse(".score-chart [data-origin=odtworzony]").unwrap())
@@ -449,7 +430,7 @@ fn history_shows_only_recalculations_and_rankings_of_the_current_version() {
         ("2026-11-20", "4"),
         ("2026-12-09", "6"),
         ("2026-12-10", "6"),
-        ("2026-12-12", "2"),
+        ("2026-12-14", "2"),
     ] {
         let point = Selector::parse(&format!(".score-chart [data-date='{date}']")).unwrap();
         assert_eq!(
@@ -470,7 +451,7 @@ fn history_uses_a_three_month_window_and_fixed_score_scale() {
     let directory = tempfile::tempdir().unwrap();
     write_json(directory.path(), "history.json", &ohlc_history("KGHM"));
     let mut company = card(directory.path(), "KGHM");
-    company.saved_scores = [("2026-09-04", None), ("2026-09-05", Some(1))]
+    company.saved_scores = [("2026-09-04", None), ("2026-09-07", Some(1))]
         .into_iter()
         .map(|(date, score)| crate::company_archive::SavedScore {
             date: date.parse().unwrap(),
@@ -483,7 +464,7 @@ fn history_uses_a_three_month_window_and_fixed_score_scale() {
         .select(&Selector::parse("[data-history-chart]").unwrap())
         .next()
         .unwrap();
-    assert_eq!(panel.value().attr("data-first-score"), Some("2026-09-05"));
+    assert_eq!(panel.value().attr("data-first-score"), Some("2026-09-07"));
     let svg = panel
         .select(&Selector::parse("svg").unwrap())
         .next()

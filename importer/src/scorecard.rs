@@ -10,7 +10,7 @@ use serde::Deserialize;
 use crate::{
     archive::{SkippedFile, read_json},
     bank_fundamentals::BankPoints,
-    charts::OhlcCandle,
+    charts::{OhlcCandle, is_weekday},
     company_archive::{ArchiveIndex, CompanyCode, CompanyFiles, SavedScore},
     fundamental_points::{self, FundamentalPoints},
     fundamental_ratios,
@@ -178,7 +178,9 @@ pub(crate) fn load(index: &ArchiveIndex, code: &str, as_of: NaiveDate) -> Option
         .as_ref()
         .into_iter()
         .flat_map(|history| &history.candles)
-        .filter(|candle| candle.close.date <= as_of && candle.has_valid_ohlc())
+        .filter(|candle| {
+            candle.close.date <= as_of && is_weekday(candle.close.date) && candle.has_valid_ohlc()
+        })
         .filter_map(|candle| {
             Some(OhlcCandle {
                 date: candle.close.date,
@@ -208,7 +210,7 @@ pub(crate) fn load(index: &ArchiveIndex, code: &str, as_of: NaiveDate) -> Option
         saved_scores: files
             .scores
             .iter()
-            .filter(|score| score.date <= as_of)
+            .filter(|score| score.date <= as_of && is_weekday(score.date))
             .cloned()
             .collect(),
         closes,

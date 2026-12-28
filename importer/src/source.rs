@@ -414,13 +414,13 @@ mod tests {
 
         let symbols = YahooSymbolMap::bundled().unwrap();
         let instrument = symbols.instrument("PZU").unwrap();
-        let now = Utc.with_ymd_and_hms(2026, 10, 8, 12, 0, 0).unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 12, 18, 12, 0, 0).unwrap();
         let mut body: Value =
             serde_json::from_str(include_str!("../tests/fixtures/yahoo_daily.json")).unwrap();
         let series = &mut body["chart"]["result"][0];
         series["meta"]["symbol"] = json!("PZU.WA");
-        series["timestamp"] = json!([5, 6, 7].map(|day| {
-            Utc.with_ymd_and_hms(2026, 10, day, 8, 0, 0)
+        series["timestamp"] = json!([15, 16, 17].map(|day| {
+            Utc.with_ymd_and_hms(2026, 12, day, 8, 0, 0)
                 .unwrap()
                 .timestamp()
         }));

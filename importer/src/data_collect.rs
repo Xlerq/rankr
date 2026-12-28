@@ -16,7 +16,7 @@ use crate::{
         DailyPriceHistory, FundamentalSnapshot, Instrument, RawDocument, is_placeholder_candle,
     },
     parser::parse_document,
-    price_repairs::verified_pzu_candles,
+    price_repairs::{self, verified_pzu_candles},
     source::{GpwClient, YahooClient},
     storage::{archive_raw, replace_history, replace_json},
 };
@@ -141,7 +141,7 @@ fn read_history(path: &Path) -> Result<DailyPriceHistory> {
 }
 
 fn preserve_sessions(history: &mut DailyPriceHistory, previous: &DailyPriceHistory) -> Result<()> {
-    // The parser returns sorted candles. Keep valid Yahoo prices on known PZU gaps.
+    // A flat PZU placeholder can replace yesterday’s genuine close in the next download.
     let mut missing = Vec::new();
     for candle in &previous.candles {
         if history
@@ -155,11 +155,20 @@ fn preserve_sessions(history: &mut DailyPriceHistory, previous: &DailyPriceHisto
             history.instrument.code == "PZU"
                 && history.currency == "PLN"
                 && previous.currency == "PLN"
-                && verified_pzu_candles()
-                    .binary_search_by_key(&candle.date, |repair| repair.date)
-                    .is_ok(),
-            "full Yahoo response is missing previously saved sessions"
+                && (history
+                    .skipped_candles
+                    .iter()
+                    .any(|row| row.date == candle.date
+                        && row.reason == crate::model::SkippedCandleReason::NoTrading)
+                    || verified_pzu_candles()
+                        .binary_search_by_key(&candle.date, |repair| repair.date)
+                        .is_ok()),
+            "full Yahoo response is missing previously saved sessions ({})",
+            candle.date
         );
+        if previous.biznesradar_dates.contains(&candle.date) {
+            history.biznesradar_dates.push(candle.date);
+        }
         missing.push(candle.clone());
     }
     if !missing.is_empty() {
@@ -196,7 +205,7 @@ pub(crate) async fn collect_history(
             }
             Ok(history)
         });
-    let history = match parsed {
+    let mut history = match parsed {
         Ok(history) => history,
         Err(error) => {
             let archived = archive_raw(output, &raw)?;
@@ -204,6 +213,11 @@ pub(crate) async fn collect_history(
             return Err(error.context(format!("saved response: {}", archived.raw_path().display())));
         }
     };
+    if instrument.code == "PZU"
+        && let Err(error) = price_repairs::fill_recent_gaps(&mut history).await
+    {
+        eprintln!("PZU: BiznesRadar: {error:#}");
+    }
     let path = if let Some(saved) = saved {
         replace_history(&saved.path, &history)?;
         saved.path

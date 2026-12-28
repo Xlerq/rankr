@@ -341,7 +341,7 @@ fn render_chart(card: &CompanyCard, codes: &[String]) -> String {
     let mut body = page_heading("Historia punktów");
     body.push_str(&global_links("/historia", Some(&card.scores.row.code)));
     body.push_str(&company_selector("/historia", &card.scores.row.code, codes));
-    body.push_str("<p class=\"view-guide\">Domyślnie widzisz trzy ostatnie miesiące dostępnych danych. Kursor pokazuje cenę i datę sesji. Przeciągnij wykres, aby go przesunąć. Ctrl + kółko myszy zmienia powiększenie.</p>");
+    body.push_str("<p class=\"view-guide\">Domyślnie widzisz trzy ostatnie miesiące bez weekendów. Kursor pokazuje cenę i datę sesji. Przeciągnij wykres, aby go przesunąć. Ctrl + kółko myszy zmienia powiększenie.</p>");
     body.push_str("<p class=\"view-guide\">Wyniki są liczone według obecnych zasad. Pełny kolor oznacza wynik oryginalny z dnia oceny, przygaszony kolor oznacza wynik odtworzony. Kreska oznacza zero. Brak znaku oznacza brak pełnego wyniku.</p>");
     body.push_str(&crate::charts::render(
         &card.candles,
@@ -367,7 +367,7 @@ fn render_seasonality(
         &card.scores.row.code,
         codes,
     ));
-    body.push_str("<p class=\"view-guide\">Duża liczba to średni zwrot tego miesiąca w zakończonych latach: od ostatniej sesji poprzedniego miesiąca do ostatniej sesji tego miesiąca, z cen skorygowanych, gdy są dostępne. Linie zaczynają od 0% w pierwszej sesji miesiąca; średnie z 5 i 10 lat pojawiają się tylko przy wystarczającej historii.</p>");
+    body.push_str("<p class=\"view-guide\">Średni zwrot liczymy między końcami miesięcy z poprzednich lat, z cen skorygowanych, gdy są dostępne. Linie pokazują zmianę od pierwszej sesji. Dla każdego dnia miesiąca średnie uwzględniają ostatnie znane do tego dnia zamknięcie w danym roku. Oś pomija weekendy bieżącego miesiąca.</p>");
     if card.closes.is_empty() {
         body.push_str("<p class=\"missing\">Brak historii cen.</p>");
     } else {

@@ -1,4 +1,4 @@
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
 use web_sys::{Element, Event, KeyboardEvent, PointerEvent};
 
@@ -6,10 +6,10 @@ use super::{
     JsValue, attr, child, children, decimal, document, hidden, listen, number, set, visibility,
 };
 
-struct Series {
+struct Point {
     kind: String,
     label: String,
-    points: Vec<Element>,
+    node: Element,
 }
 
 struct Chart {
@@ -19,32 +19,26 @@ struct Chart {
     tooltip: Element,
     heading: Element,
     values: Element,
-    series: Vec<Series>,
-    reference: usize,
+    days: Vec<(u32, Vec<Point>)>,
     active: Option<usize>,
 }
 
 pub(super) fn mount(panel: Element) -> Result<(), JsValue> {
     let svg = child(&panel, ".seasonality-chart")?;
-    let series = children(&svg, "[data-series]")?
-        .into_iter()
-        .map(|line| {
-            Ok(Series {
+    let mut days = BTreeMap::<u32, Vec<Point>>::new();
+    for line in children(&svg, "[data-series]")? {
+        for node in children(&line, "[data-day]")? {
+            let day = attr(&node, "data-day").parse().map_err(|_| "Invalid day")?;
+            days.entry(day).or_default().push(Point {
                 kind: attr(&line, "data-series"),
                 label: attr(&line, "data-label"),
-                points: children(&line, "[data-return]")?,
-            })
-        })
-        .collect::<Result<Vec<_>, JsValue>>()?;
-    // The longest series covers every session that can be selected.
-    let Some((reference, _)) = series
-        .iter()
-        .enumerate()
-        .max_by_key(|(_, line)| line.points.len())
-        .filter(|(_, line)| !line.points.is_empty())
-    else {
+                node,
+            });
+        }
+    }
+    if days.is_empty() {
         return Ok(());
-    };
+    }
     let tooltip = child(&panel, ".season-tooltip")?;
     let chart = Rc::new(RefCell::new(Chart {
         cursor: child(&svg, ".chart-cursor")?,
@@ -53,8 +47,7 @@ pub(super) fn mount(panel: Element) -> Result<(), JsValue> {
         svg: svg.clone(),
         tooltip,
         panel,
-        series,
-        reference,
+        days: days.into_iter().collect(),
         active: None,
     }));
     let state = chart.clone();
@@ -76,8 +69,8 @@ pub(super) fn mount(panel: Element) -> Result<(), JsValue> {
         let index = state
             .active
             .map_or(0, |i| i.saturating_add_signed(delta))
-            .min(state.points().len() - 1);
-        let y = state.points()[index].get_bounding_client_rect().top();
+            .min(state.days.len() - 1);
+        let y = state.point(index).get_bounding_client_rect().top();
         state.select(Some(index));
         state.position(index, y);
     })
@@ -95,27 +88,26 @@ impl Chart {
             return;
         }
         let x = (f64::from(event.client_x()) - area.left()) / area.width() * 100.0;
-        if let Some((index, _)) = self.points().iter().enumerate().min_by(|(_, a), (_, b)| {
-            (number(a, "cx") - x)
-                .abs()
-                .total_cmp(&(number(b, "cx") - x).abs())
+        if let Some((index, _)) = self.days.iter().enumerate().min_by(|(a, _), (b, _)| {
+            let distance = |i| (number(self.point(i), "cx") - x).abs();
+            distance(*a).total_cmp(&distance(*b))
         }) {
             self.select(Some(index));
             self.position(index, y);
         }
     }
 
-    fn points(&self) -> &[Element] {
-        &self.series[self.reference].points
+    fn point(&self, index: usize) -> &Element {
+        &self.days[index].1[0].node
     }
 
     fn select(&mut self, index: Option<usize>) {
         if index == self.active {
             return;
         }
-        for line in &self.series {
-            if let Some(point) = self.active.and_then(|i| line.points.get(i)) {
-                let _ = point.class_list().remove_1("season-active");
+        if let Some(i) = self.active {
+            for point in &self.days[i].1 {
+                let _ = point.node.class_list().remove_1("season-active");
             }
         }
         self.active = index;
@@ -127,16 +119,14 @@ impl Chart {
         let Ok(document) = document(&self.panel) else {
             return;
         };
-        let x = attr(&self.points()[index], "cx");
+        let x = attr(self.point(index), "cx");
         set(&self.cursor, "x1", &x);
         set(&self.cursor, "x2", &x);
         self.heading
-            .set_text_content(Some(&format!("Sesja {}", index + 1)));
+            .set_text_content(Some(&format!("Dzień miesiąca · {}", self.days[index].0)));
         self.values.set_text_content(None);
-        for line in &self.series {
-            let Some(point) = line.points.get(index) else {
-                continue;
-            };
+        for line in &self.days[index].1 {
+            let point = &line.node;
             let _ = point.class_list().add_1("season-active");
             if let (Ok(row), Ok(label), Ok(value)) = (
                 document.create_element("div"),
@@ -163,8 +153,8 @@ impl Chart {
         let area = self.svg.get_bounding_client_rect();
         let container = self.panel.get_bounding_client_rect();
         let tooltip = self.tooltip.get_bounding_client_rect();
-        let x = area.left() + number(&self.points()[index], "cx") / 100.0 * area.width()
-            - container.left();
+        let x =
+            area.left() + number(self.point(index), "cx") / 100.0 * area.width() - container.left();
         let y = client_y - container.top();
         let viewport_bottom = web_sys::window()
             .and_then(|w| w.inner_height().ok())

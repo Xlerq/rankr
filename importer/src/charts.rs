@@ -2,10 +2,14 @@
 
 use std::{collections::BTreeSet, fmt::Write};
 
-use chrono::{Months, NaiveDate};
+use chrono::{Datelike, Months, NaiveDate};
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 
-use crate::{company_archive::SavedScore, page::escape, seasonality::Seasonality};
+use crate::{
+    company_archive::SavedScore,
+    page::escape,
+    seasonality::{MonthPath, Seasonality},
+};
 
 pub(crate) struct OhlcCandle {
     pub date: NaiveDate,
@@ -25,7 +29,11 @@ const SCORE_TOP: f64 = 716.0;
 const SCORE_BOTTOM: f64 = SCORE_TOP + 210.0;
 const SCORE_REFERENCE_LIMIT: f64 = 7.0;
 
-/// One slot per observed date. Closed-market days without a score take no space.
+pub(crate) fn is_weekday(date: NaiveDate) -> bool {
+    date.weekday().number_from_monday() <= 5
+}
+
+/// One slot per observed weekday. Closed-market days without a score take no space.
 /// A score recorded without a candle keeps its own date; it is never moved to a session.
 struct DateAxis {
     dates: Vec<NaiveDate>,
@@ -261,23 +269,19 @@ fn draw_scores(svg: &mut String, scores: &[SavedScore], axis: &DateAxis) {
     }
 }
 
-fn seasonal_series(data: &Seasonality, year: i32) -> Vec<(&'static str, String, &[Decimal])> {
+fn seasonal_series(data: &Seasonality, year: i32) -> Vec<(&'static str, String, &MonthPath)> {
     let mut series = Vec::new();
     if !data.current.is_empty() {
-        series.push(("current", year.to_string(), data.current.as_slice()));
+        series.push(("current", year.to_string(), &data.current));
     }
     if !data.all.is_empty() {
-        series.push((
-            "all",
-            "Średnia · wszystkie lata".into(),
-            data.all.as_slice(),
-        ));
+        series.push(("all", "Średnia · wszystkie lata".into(), &data.all));
     }
     if let Some(path) = &data.five {
-        series.push(("five", "Średnia · 5 lat".into(), path.as_slice()));
+        series.push(("five", "Średnia · 5 lat".into(), path));
     }
     if let Some(path) = &data.ten {
-        series.push(("ten", "Średnia · 10 lat".into(), path.as_slice()));
+        series.push(("ten", "Średnia · 10 lat".into(), path));
     }
     series
 }
@@ -287,15 +291,9 @@ pub(crate) fn render_seasonality(data: &Seasonality, year: i32) -> String {
     if series.is_empty() {
         return "<p class=\"missing\">Brak historii dla tego miesiąca.</p>".into();
     }
-    let sessions = series
-        .iter()
-        .map(|(_, _, path)| path.len())
-        .max()
-        .unwrap_or(1)
-        .max(2);
     let (low, high) = series
         .iter()
-        .flat_map(|(_, _, path)| *path)
+        .flat_map(|(_, _, path)| path.values())
         .map(|value| number(*value) * 100.0)
         .fold((0.0_f64, 0.0_f64), |(low, high), value| {
             (low.min(value), high.max(value))
@@ -303,7 +301,13 @@ pub(crate) fn render_seasonality(data: &Seasonality, year: i32) -> String {
     let padding = ((high - low) * 0.08).max(0.1);
     let top = high + padding;
     let bottom = low - padding;
-    let x = |session: usize| LEFT + session as f64 / (sessions - 1) as f64 * (RIGHT - LEFT);
+    let x = |day: u32| {
+        let index = data
+            .days
+            .binary_search(&day)
+            .expect("weekday of the chart month");
+        LEFT + index as f64 / (data.days.len() - 1) as f64 * (RIGHT - LEFT)
+    };
     let y = |value: Decimal| 48.0 + (top - number(value) * 100.0) / (top - bottom) * 712.0;
     let mut html = String::from(
         "<section class=\"chart-panel\" data-seasonality><div class=\"series-labels\">",
@@ -333,37 +337,31 @@ pub(crate) fn render_seasonality(data: &Seasonality, year: i32) -> String {
             "<g class=\"season-series season-{kind}\" data-series=\"{kind}\" data-label=\"{}\">",
             escape(label)
         );
-        for (session, pair) in path.windows(2).enumerate() {
+        let mut previous = None;
+        for (&day, &value) in path.iter() {
+            let (cx, cy) = (x(day), y(value));
+            if let Some((px, py)) = previous {
+                let _ = write!(
+                    html,
+                    "<line x1=\"{px:.4}%\" y1=\"{py:.2}\" x2=\"{cx:.4}%\" y2=\"{cy:.2}\"/>"
+                );
+            }
             let _ = write!(
                 html,
-                "<line x1=\"{:.4}%\" y1=\"{:.2}\" x2=\"{:.4}%\" y2=\"{:.2}\"/>",
-                x(session),
-                y(pair[0]),
-                x(session + 1),
-                y(pair[1])
+                "<circle cx=\"{cx:.4}%\" cy=\"{cy:.2}\" r=\"2\" data-day=\"{day}\" data-return=\"{value}\"/>"
             );
-        }
-        for (session, value) in path.iter().enumerate() {
-            let _ = write!(
-                html,
-                "<circle cx=\"{:.4}%\" cy=\"{:.2}\" r=\"2\" data-return=\"{value}\"/>",
-                x(session),
-                y(*value),
-            );
+            previous = Some((cx, cy));
         }
         html.push_str("</g>");
     }
-    let ticks = (sessions - 1).min(5);
-    for tick in 0..=ticks {
-        let session = (sessions - 1) * tick / ticks;
+    for &day in &data.days {
         let _ = write!(
             html,
-            "<text class=\"axis-label\" x=\"{:.4}%\" y=\"792\" text-anchor=\"middle\">{}</text>",
-            x(session),
-            session + 1
+            "<text class=\"axis-label\" x=\"{:.4}%\" y=\"792\" text-anchor=\"middle\">{day}</text>",
+            x(day)
         );
     }
-    html.push_str("<text class=\"axis-label\" x=\"50%\" y=\"822\" text-anchor=\"middle\">Sesja miesiąca</text>");
+    html.push_str("<text class=\"axis-label\" x=\"50%\" y=\"822\" text-anchor=\"middle\">Dzień miesiąca</text>");
     svg_end(&mut html);
     html.push_str("<div class=\"season-tooltip\" hidden><strong></strong><div class=\"season-tooltip-values\"></div></div></section>");
     html

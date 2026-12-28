@@ -134,6 +134,7 @@ pub(crate) fn parse_history(raw: &RawDocument) -> Result<DailyPriceHistory, Hist
         fetched_at: raw.fetched_at,
         candles,
         skipped_candles,
+        biznesradar_dates: Vec::new(),
     })
 }
 
